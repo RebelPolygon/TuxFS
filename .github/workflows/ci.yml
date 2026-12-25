@@ -3,6 +3,8 @@ name: Tests
 on:
   push:
     branches: [main]
+    # What the tests do not look at
+    paths-ignore: ['**.md', 'docs/images/**', '.github/ISSUE_TEMPLATE/**', '.github/workflows/release.yml']
   pull_request:
   workflow_call:
 

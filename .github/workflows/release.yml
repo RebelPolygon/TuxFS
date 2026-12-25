@@ -3,6 +3,9 @@ name: Packages
 # Builds all packages and makes a draft of a release with them. Start it with "Run workflow" on
 # the Actions page, or with a tag like v1.1.0. The draft is published by hand; if there is no tag
 # yet, GitHub makes it then.
+#
+# Each job puts its files into the draft right away. Artifacts would take space in a storage
+# that all private repositories of an account share, and that is small.
 on:
   push:
     tags: ['v*']
@@ -11,27 +14,74 @@ on:
 permissions:
   contents: read
 
+env:
+  GH_REPO: ${{ github.repository }}
+
 jobs:
   tests:
     uses: ./.github/workflows/ci.yml
 
-  source:
+  draft:
+    name: Draft of the release
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: The tag has to be the version in the Makefile
-        if: github.ref_type == 'tag'
-        run: grep -qx "VERSION *:= ${GITHUB_REF_NAME#v}" Makefile
-      - run: make dist
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: source
-          path: dist/*
-          retention-days: 5
+          persist-credentials: false
+      - name: The version is the one in the Makefile, and a tag has to fit
+        id: version
+        run: |
+          tag=v$(sed -n 's/^VERSION *:= *//p' Makefile)
+          [ "$GITHUB_REF_TYPE" != tag ] || [ "$GITHUB_REF_NAME" = "$tag" ]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: The text, with what has changed
+        run: |
+          sed -e "s|@VERSION@|${TAG#v}|g" -e "s|@URL@|$GITHUB_SERVER_URL/$GITHUB_REPOSITORY|g" \
+              packaging/release-notes.md > notes.md
+          awk -v v="## ${TAG#v}" '$0 == v { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > changes.md
+          grep -q . changes.md
+          cat changes.md >> notes.md
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+      # If there is a draft of this version already, its text stays as it is.
+      - name: The draft, which is incomplete for now
+        run: |
+          title="TuxFS ${TAG#v} (incomplete)"
+          case $(gh release view "$TAG" --json isDraft --jq .isDraft) in
+              true) gh release edit "$TAG" --target "$GITHUB_SHA" --title "$title" ;;
+              false) echo "$TAG is published already, so the Makefile needs a new version."; exit 1 ;;
+              *) gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$title" --notes-file notes.md ;;
+          esac
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+
+  source:
+    needs: draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make dist
+      - &upload
+        name: Into the draft
+        run: gh release upload "$TAG" dist/* --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.draft.outputs.tag }}
 
   deb:
     name: .deb, ${{ matrix.arch }}
+    needs: draft
     strategy:
       matrix:
         include:
@@ -44,8 +94,12 @@ jobs:
             cross: true
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install what it takes
         if: ${{ !matrix.cross }}
         run: |
@@ -55,14 +109,11 @@ jobs:
         if: ${{ matrix.cross }}
         run: sudo packaging/setup-cross.sh ${{ matrix.arch }}
       - run: packaging/build-deb.sh dist ${{ matrix.arch }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: deb-${{ matrix.arch }}
-          path: dist/*.deb
-          retention-days: 5
+      - *upload
 
   bundles:
     name: AppImage and portable, ${{ matrix.arch }}
+    needs: draft
     strategy:
       matrix:
         include:
@@ -72,71 +123,58 @@ jobs:
             os: ubuntu-24.04-arm
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install what it takes
         run: |
           sudo apt-get update
           packaging/build-bundle.sh --needs | xargs sudo apt-get install -y
       - run: packaging/build-bundle.sh dist
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: bundles-${{ matrix.arch }}
-          path: dist/*
-          retention-days: 5
+      - *upload
 
   arch:
     name: Arch packages
+    needs: draft
     runs-on: ubuntu-24.04
     container: archlinux:latest
     timeout-minutes: 45
+    permissions:
+      contents: write
     steps:
       - name: Install what it takes
-        run: pacman -Syu --noconfirm base-devel git glib2-devel gtk4 openssl python qt6-base
+        run: pacman -Syu --noconfirm base-devel git github-cli glib2-devel gtk4 openssl python qt6-base
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Build, which makepkg refuses to do as root
         run: |
           useradd -m builder
           chown -R builder .
           runuser -u builder -- bash -c 'cd packaging/arch && makepkg --noconfirm'
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: arch
-          path: packaging/arch/*.pkg.tar.zst
-          retention-days: 5
+          mkdir dist && cp packaging/arch/*.pkg.tar.zst dist/
+      - *upload
 
-  draft:
-    name: Draft of the release
-    needs: [tests, source, deb, bundles, arch]
+  complete:
+    name: Checksums, and the draft is complete
+    needs: [tests, draft, source, deb, bundles, arch]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: files
-          merge-multiple: true
-      - name: Checksums, and the text with what has changed
-        run: |
-          (cd files && sha256sum -- * > SHA256SUMS)
-          version=$(sed -n 's/^VERSION *:= *//p' Makefile)
-          sed -e "s|@VERSION@|$version|g" -e "s|@URL@|$GITHUB_SERVER_URL/$GITHUB_REPOSITORY|g" \
-              packaging/release-notes.md > notes.md
-          awk -v v="## $version" '$0 == v { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > changes.md
-          grep -q . changes.md
-          cat changes.md >> notes.md
-          echo "version=$version" >> "$GITHUB_ENV"
-      # If there is a draft of this version already, its text stays as it is.
-      - name: The draft
-        run: |
-          if [ "$(gh release view "v$version" --json isDraft --jq .isDraft)" = true ]; then
-              gh release edit "v$version" --target "$GITHUB_SHA"
-              gh release upload "v$version" files/* --clobber
-          else
-              gh release create "v$version" files/* --draft --target "$GITHUB_SHA" \
-                  --title "TuxFS $version" --notes-file notes.md
-          fi
+      # The source, 6 .debs, 2 packages for Arch, 4 AppImages and 4 portable folders
+      - run: |
+          mkdir files && cd files
+          gh release download "$TAG"
+          rm -f SHA256SUMS
+          sha256sum -- * | tee SHA256SUMS
+          [ "$(wc -l < SHA256SUMS)" = 17 ]
+          gh release upload "$TAG" SHA256SUMS --clobber
+          gh release edit "$TAG" --title "TuxFS ${TAG#v}"
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.draft.outputs.tag }}
