@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.png binary
+*.jxl binary
+*.svg text
+# Tables, not to be counted or shown in full
+src/core/blockcipher_tables.h linguist-vendored -diff

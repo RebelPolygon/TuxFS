@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.tuxfs.TuxFS</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-or-later</project_license>
+  <name>TuxFS</name>
+  <summary>Open, create and mount gocryptfs and CryFS vaults</summary>
+  <developer id="org.tuxfs"><name>The TuxFS authors</name></developer>
+  <url type="homepage">https://github.com/RebelPolygon/TuxFS</url>
+  <url type="bugtracker">https://github.com/RebelPolygon/TuxFS/issues</url>
+  <url type="vcs-browser">https://github.com/RebelPolygon/TuxFS</url>
+  <description>
+    <p>
+      TuxFS keeps private files in encrypted vaults. It opens and creates vaults in the
+      gocryptfs and CryFS formats, so other programs for these formats can use them too.
+    </p>
+    <p>
+      Look at pictures, films, music, PDF files and texts right in the app, without a decrypted
+      copy ever being written to the disk, or mount a vault as a normal folder for every other
+      program.
+    </p>
+    <ul>
+      <li>Browse, search, drag and drop, copy between vaults</li>
+      <li>Viewers for pictures, films, music and PDF files, and a text editor</li>
+      <li>Keys in the desktop's keyring, and vaults that lock themselves</li>
+      <li>Optional repair data that brings damaged files back</li>
+      <li>Optional vaults in one single file that are easy to move</li>
+    </ul>
+    <p>TuxFS is a port of DroidFS, an app for Android, to the Linux desktop.</p>
+  </description>
+  <launchable type="desktop-id">org.tuxfs.TuxFS.desktop</launchable>
+  <provides>
+    <binary>tuxfs</binary>
+    <mediatype>application/x-tuxfs-vault</mediatype>
+  </provides>
+  <categories><category>Utility</category><category>Security</category></categories>
+  <branding>
+    <color type="primary" scheme_preference="light">#bfe8d3</color>
+    <color type="primary" scheme_preference="dark">#1d4a35</color>
+  </branding>
+  <content_rating type="oars-1.1"/>
+  <supports><control>pointing</control><control>keyboard</control><control>touch</control></supports>
+  <requires><display_length compare="ge">360</display_length></requires>
+  <releases>
+    <release version="1.1.2" date="2026-12-25">
+      <description>
+        <p>Hints about missing decoders name the right packages on Fedora and Arch, too.</p>
+      </description>
+    </release>
+    <release version="1.1.1" date="2026-12-25">
+      <description>
+        <p>Improves the conversion of pictures to JPEG XL and back:</p>
+        <ul>
+          <li>The old files come back exactly, with every version of the library libjxl</li>
+          <li>Files that cannot be converted are found before anything happens</li>
+          <li>Many pictures are converted almost twice as fast</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.1.0" date="2026-12-25">
+      <description>
+        <p>
+          Fixes several bugs of 1.0.0 that could destroy data in rare situations. Please do not
+          use 1.0.0 any more.
+        </p>
+        <ul>
+          <li>A second version for KDE Plasma and other desktops with Qt</li>
+          <li>Finding and copying text in PDF files</li>
+          <li>Vaults can be mounted when you log in, without a window</li>
+          <li>Texts that were not saved are kept when a vault locks by itself</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.0.0" date="2026-12-25"><description><p>First release.</p></description></release>
+  </releases>
+</component>

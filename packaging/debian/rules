@@ -1,0 +1,27 @@
+#!/usr/bin/make -f
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+include /usr/share/dpkg/default.mk
+
+# The Makefile has its own warnings and hardening; these are Debian's on top.
+MAKE_ARGS = PREFIX=/usr OPT="$(CFLAGS)" CFLAGS="$(CPPFLAGS)" LDFLAGS="$(LDFLAGS)" HARDEN=-fPIE \
+            CC=$(DEB_HOST_GNU_TYPE)-gcc CXX=$(DEB_HOST_GNU_TYPE)-g++ \
+            PKG_CONFIG=$(DEB_HOST_GNU_TYPE)-pkg-config
+
+%:
+	dh $@
+
+override_dh_auto_configure:
+override_dh_auto_build:
+	$(MAKE) $(MAKE_ARGS) all qt
+override_dh_auto_test:
+ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+	$(MAKE) $(MAKE_ARGS) tools check-crypto
+endif
+override_dh_auto_install:
+	$(MAKE) $(MAKE_ARGS) DESTDIR=$(CURDIR)/debian/tuxfs install
+	$(MAKE) $(MAKE_ARGS) DESTDIR=$(CURDIR)/debian/tuxfs-qt install-qt
+
+# Some packages of Qt have "t64" in their names in Ubuntu 24.04, but not in other versions.
+override_dh_shlibdeps:
+	dh_shlibdeps
+	sed -i -E 's/(libqt6[a-z]+6)t64( \([^)]*\))/& | \1\2/g' debian/tuxfs-qt.substvars

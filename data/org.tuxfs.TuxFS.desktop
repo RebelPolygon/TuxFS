@@ -1,0 +1,26 @@
+[Desktop Entry]
+Type=Application
+Name=TuxFS
+GenericName=Encrypted Vaults
+GenericName[de]=Verschlüsselte Tresore
+GenericName[fr]=Coffres chiffrés
+GenericName[es]=Almacenes cifrados
+Comment=Open, create and mount gocryptfs and CryFS vaults
+Comment[de]=gocryptfs- und CryFS-Tresore öffnen, anlegen und einbinden
+Comment[fr]=Ouvrir, créer et monter des coffres gocryptfs et CryFS
+Comment[es]=Abrir, crear y montar almacenes gocryptfs y CryFS
+Exec=tuxfs %F
+Icon=org.tuxfs.TuxFS
+Terminal=false
+StartupNotify=true
+Categories=Utility;Security;FileTools;GTK;
+Keywords=encryption;vault;gocryptfs;cryfs;password;private;secret;mount;
+MimeType=application/x-tuxfs-vault;
+Actions=create;
+
+[Desktop Action create]
+Name=Create a Vault
+Name[de]=Tresor anlegen
+Name[fr]=Créer un coffre
+Name[es]=Crear un almacén
+Exec=tuxfs --create

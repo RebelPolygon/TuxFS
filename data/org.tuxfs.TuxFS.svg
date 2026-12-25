@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>TuxFS</title>
+  <defs>
+    <linearGradient id="steel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5fe3a1"/><stop offset="1" stop-color="#1f9d62"/>
+    </linearGradient>
+    <linearGradient id="coat" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a464d"/><stop offset="1" stop-color="#1b2226"/>
+    </linearGradient>
+    <linearGradient id="beak" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffc24a"/><stop offset="1" stop-color="#f08c1a"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="64" cy="119" rx="42" ry="4" opacity=".18"/>
+  <!-- feet -->
+  <path d="M40 111c-8 0-13 3-13 6s4 4 12 4h15c4 0 5-3 3-6l-4-4zM88 111c8 0 13 3 13 6s-4 4-12 4H74c-4 0-5-3-3-6l4-4z" fill="url(#beak)"/>
+  <!-- shackle -->
+  <path d="M38 56V36a26 26 0 0 1 52 0v20" fill="none" stroke="#167a4a" stroke-width="13" stroke-linecap="round"/>
+  <path d="M38 55V36a26 26 0 0 1 52 0v19" fill="none" stroke="url(#steel)" stroke-width="10" stroke-linecap="round"/>
+  <!-- body -->
+  <rect x="20" y="47" width="88" height="69" rx="19" fill="url(#coat)"/>
+  <rect x="21" y="48" width="86" height="67" rx="18" fill="none" stroke="#fff" stroke-opacity=".10" stroke-width="2"/>
+  <!-- face and belly -->
+  <path d="M64 65c-5-9-26-8-26 9 0 7 3 10 3 17 0 12 9 20 23 20s23-8 23-20c0-7 3-10 3-17 0-17-21-18-26-9z" fill="#fbfcfc"/>
+  <!-- eyes -->
+  <ellipse cx="53" cy="73" rx="4.6" ry="5.6" fill="#1b2226"/><ellipse cx="75" cy="73" rx="4.6" ry="5.6" fill="#1b2226"/>
+  <circle cx="54.6" cy="70.8" r="1.6" fill="#fff"/><circle cx="76.6" cy="70.8" r="1.6" fill="#fff"/>
+  <!-- beak -->
+  <path d="M55 80c3-3 15-3 18 0 1.500 1.600-6 7.500-9 7.500S53.500 81.600 55 80z" fill="url(#beak)"/>
+  <!-- keyhole -->
+  <path d="M64 92.500a4.700 4.700 0 0 1 2.700 8.500l1.500 5.600h-8.400l1.500-5.600a4.700 4.700 0 0 1 2.700-8.500z" fill="#1f9d62"/>
+</svg>

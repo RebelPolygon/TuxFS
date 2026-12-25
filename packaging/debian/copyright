@@ -1,0 +1,28 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: TuxFS
+Source: https://github.com/RebelPolygon/TuxFS
+
+Files: *
+Copyright: 2026 The TuxFS authors
+License: AGPL-3+
+Comment: A port of DroidFS by Cipherd (hardcore-sushi) and contributors, under the
+ same licence. The code was written anew; ideas and behaviour come from there.
+
+Files: src/core/blockcipher_tables.h
+Copyright: none, public domain
+License: public-domain
+ Constant tables of the ciphers Serpent, Twofish, CAST-256 and MARS, taken from
+ Crypto++, whose individual files are in the public domain.
+
+License: AGPL-3+
+ This program is free software: you can redistribute it and/or modify it under
+ the terms of the GNU Affero General Public License as published by the Free
+ Software Foundation, either version 3 of the License, or (at your option) any
+ later version.
+ .
+ This program is distributed in the hope that it will be useful, but WITHOUT ANY
+ WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+ PARTICULAR PURPOSE. See the GNU Affero General Public License for more details.
+ .
+ You should have received a copy of the GNU Affero General Public License along
+ with this program. If not, see <https://www.gnu.org/licenses/>.

@@ -1,0 +1,64 @@
+.TH TUXFS 1 2026-12-25 "TuxFS 1.1.2"
+.SH NAME
+tuxfs, tuxfs\-qt \- open, create and mount gocryptfs and CryFS vaults
+.SH SYNOPSIS
+.B tuxfs
+[\fB\-\-create\fR | \fB\-\-background\fR] [\fIVAULT\fR]...
+.br
+.B tuxfs \-\-version
+.SH DESCRIPTION
+TuxFS is a graphical program for encrypted vaults in the gocryptfs and CryFS formats. Files can be looked at and changed
+right in the program, or the vault can be mounted as a normal folder.
+.PP
+.B tuxfs
+is the version made with GTK,
+.B tuxfs\-qt
+the one made with Qt. They have the same options, settings and list of vaults.
+.PP
+Each \fIVAULT\fR given is added to the list of vaults, unless it is there already. It is either a folder with a
+.I gocryptfs.conf
+or
+.I cryfs.config
+file, or a vault in a single file
+.RI ( *.tuxvault ).
+If TuxFS is running already, its window is used.
+.SH OPTIONS
+.TP
+.B \-\-create
+Open the form for a new vault.
+.TP
+.B \-\-background
+Show the window only if a vault that opens at the start needs a password. This is how TuxFS is started when you log in,
+if that is chosen in the settings.
+.TP
+.B \-\-version
+Print the version.
+.SH FILES
+.TP
+.I ~/.config/tuxfs/
+The settings and the list of vaults. Neither passwords nor keys.
+.TP
+.I ~/.local/share/tuxfs/
+What TuxFS remembers about CryFS vaults to notice when old files are put back, and the (encrypted) working copies of
+vaults in a single file while they are open.
+.TP
+.I ~/Vaults/
+Where vaults are mounted, unless another folder is chosen in the settings.
+.SH NOTES
+A
+.I .tuxvault
+file is a tar archive of the encrypted folder. Without TuxFS,
+.B tar xf
+gets it out.
+.PP
+Mounting takes
+.BR fusermount3 (1),
+playing films and music takes GStreamer, and showing PDF files takes Poppler. All three are looked for when they are
+needed.
+.SH REPORTING BUGS
+.UR https://github.com/RebelPolygon/TuxFS/issues
+The list of known problems on GitHub
+.UE
+.SH SEE ALSO
+.BR gocryptfs (1),
+.BR cryfs (1)

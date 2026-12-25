@@ -1,0 +1,65 @@
+# Maintainer: The TuxFS authors <RebelPolygon@users.noreply.github.com>
+#
+# Builds two packages from the source this file lies in: run "makepkg -s" here, then install
+# the one you want with "pacman -U". (For the AUR, point source= to a release and add its
+# checksum.)
+pkgbase=tuxfs
+pkgname=(tuxfs tuxfs-qt)
+pkgver=1.1.2
+pkgrel=1
+arch=(x86_64 aarch64 riscv64)
+url='https://github.com/RebelPolygon/TuxFS'
+license=(AGPL-3.0-or-later)
+makedepends=(glib2-devel gtk4 openssl python qt6-base)
+options=(!debug)
+source=()
+
+_optional=('fuse3: mounting vaults as folders'
+           'gst-plugins-good: playing films and music'
+           'gst-libav: most film formats'
+           'gst-plugins-bad: AV1 films and recordings from cameras and TV'
+           'gst-plugins-ugly: WMV films'
+           'poppler-glib: showing PDF files'
+           'libheif: HEIC and AVIF pictures'
+           'libjxl: JPEG XL pictures, and converting JPEG files'
+           'org.freedesktop.secrets: keeping keys in the keyring')
+
+prepare() {
+  # Only what belongs to the source, without anything built here before.
+  rm -rf "$srcdir/tuxfs-$pkgver"
+  mkdir "$srcdir/tuxfs-$pkgver"
+  tar -C "$startdir/../.." --exclude-vcs --exclude='./build*' --exclude=./dist \
+      --exclude=./packaging -cf - . | tar -C "$srcdir/tuxfs-$pkgver" -xf -
+}
+
+_make() {
+  make -C "$srcdir/tuxfs-$pkgver" PREFIX=/usr OPT="$CFLAGS" CFLAGS="$CPPFLAGS" LDFLAGS="$LDFLAGS" \
+       HARDEN=-fPIE "$@"
+}
+
+build() {
+  _make all qt
+}
+
+check() {
+  _make tools check-crypto
+}
+
+package_tuxfs() {
+  pkgdesc='Open, create and mount gocryptfs and CryFS vaults, with GTK'
+  depends=(cairo gdk-pixbuf2 glib2 glibc gtk4 hicolor-icon-theme openssl pango)
+  optdepends=("${_optional[@]}" 'webp-pixbuf-loader: WebP pictures')
+  _make DESTDIR="$pkgdir" install
+  install -Dm644 "$srcdir/tuxfs-$pkgver"/{README,CHANGELOG}.md "$srcdir/tuxfs-$pkgver/docs/guide.md" \
+          -t "$pkgdir/usr/share/doc/tuxfs"
+}
+
+package_tuxfs-qt() {
+  pkgdesc='Open, create and mount gocryptfs and CryFS vaults, with Qt'
+  depends=(gcc-libs glib2 glibc hicolor-icon-theme openssl qt6-base)
+  optdepends=("${_optional[@]}" 'qt6-wayland: running on Wayland' 'qt6-svg: SVG pictures and icons'
+              'qt6-imageformats: WebP and TIFF pictures')
+  _make DESTDIR="$pkgdir" install-qt
+  install -Dm644 "$srcdir/tuxfs-$pkgver"/{README,CHANGELOG}.md "$srcdir/tuxfs-$pkgver/docs/guide.md" \
+          -t "$pkgdir/usr/share/doc/tuxfs-qt"
+}

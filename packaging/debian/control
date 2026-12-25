@@ -1,0 +1,61 @@
+Source: tuxfs
+Section: utils
+Priority: optional
+Maintainer: The TuxFS authors <RebelPolygon@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), libgtk-4-dev (>= 4.10), qt6-base-dev (>= 6.4), libssl-dev (>= 3.0), libglib2.0-dev-bin, pkgconf | pkg-config, python3
+Standards-Version: 4.6.2
+Rules-Requires-Root: no
+Homepage: https://github.com/RebelPolygon/TuxFS
+Vcs-Browser: https://github.com/RebelPolygon/TuxFS
+Vcs-Git: https://github.com/RebelPolygon/TuxFS.git
+
+Package: tuxfs
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Recommends: fuse3, shared-mime-info,
+ gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-libav,
+ gstreamer1.0-plugins-bad, gstreamer1.0-plugins-ugly,
+ libpoppler-glib8t64 | libpoppler-glib8,
+ librsvg2-common, webp-pixbuf-loader, libheif1, libheif-plugin-libde265, libheif-plugin-dav1d,
+ libjxl0.11 | libjxl0.10 | libjxl0.9 | libjxl0.8 | libjxl0.7
+Suggests: tuxfs-qt, gnome-keyring | org.freedesktop.secrets
+Description: open, create and mount gocryptfs and CryFS vaults (GTK version)
+ TuxFS keeps private files in encrypted vaults. It opens and creates vaults in
+ the gocryptfs and CryFS formats, so other programs for these formats can use
+ them too.
+ .
+ Pictures, films, music, PDF files and texts can be looked at right in the
+ program without a decrypted copy ever being written to the disk. A vault can
+ also be mounted as a normal folder. Repair data that brings damaged files back,
+ and vaults in one single file, are optional.
+ .
+ Playing films and music takes GStreamer, showing PDF files takes Poppler and
+ mounting takes fuse3. Without them, everything else still works.
+ .
+ This version is made with GTK 4, for GNOME, Cinnamon, Xfce and others.
+
+Package: tuxfs-qt
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Recommends: fuse3, shared-mime-info, qt6-wayland, qt6-svg-plugins | libqt6svg6,
+ gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-libav,
+ gstreamer1.0-plugins-bad, gstreamer1.0-plugins-ugly,
+ libpoppler-glib8t64 | libpoppler-glib8,
+ qt6-image-formats-plugins, libheif1, libheif-plugin-libde265, libheif-plugin-dav1d,
+ libjxl0.11 | libjxl0.10 | libjxl0.9 | libjxl0.8 | libjxl0.7
+Suggests: tuxfs, kwalletmanager | org.freedesktop.secrets
+Description: open, create and mount gocryptfs and CryFS vaults (Qt version)
+ TuxFS keeps private files in encrypted vaults. It opens and creates vaults in
+ the gocryptfs and CryFS formats, so other programs for these formats can use
+ them too.
+ .
+ Pictures, films, music, PDF files and texts can be looked at right in the
+ program without a decrypted copy ever being written to the disk. A vault can
+ also be mounted as a normal folder. Repair data that brings damaged files back,
+ and vaults in one single file, are optional.
+ .
+ Playing films and music takes GStreamer, showing PDF files takes Poppler and
+ mounting takes fuse3. Without them, everything else still works.
+ .
+ This version is made with Qt 6, for KDE Plasma, LXQt and others, and has tabs
+ and a location bar.

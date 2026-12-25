@@ -1,0 +1,107 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Ubuntu 24.04
+            os: ubuntu-24.04
+          - name: Ubuntu 24.04, ARM64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install what it takes
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libssl-dev libgtk-4-dev qt6-base-dev \
+              python3 python3-pil git fuse3 gocryptfs cryfs sqlite3 fio stress-ng libjxl-tools
+      - name: Build both versions
+        run: make -j4 CFLAGS=-Werror all qt tools
+      - name: Formats, repairing, crashes
+        run: make -j4 check
+      - name: Together with the official programs
+        run: make check-interop
+      - name: Mounted vaults
+        run: make check-mount
+      - name: Power cuts and full disks
+        run: sudo make check-power
+
+  sanitizers:
+    name: Memory errors
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install what it takes
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libssl-dev libglib2.0-dev python3 \
+              python3-pil libjxl-tools
+      - run: make -j4 check-asan
+
+  distributions:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Debian 13
+            image: debian:13
+            install: >-
+              apt-get update && apt-get install -y build-essential pkg-config libssl-dev
+              libgtk-4-dev qt6-base-dev python3 python3-pil libjxl-tools
+          - name: Arch Linux
+            image: archlinux:latest
+            install: >-
+              pacman -Syu --noconfirm base-devel glib2-devel gtk4 qt6-base openssl python python-pillow
+              libjxl
+          - name: Fedora
+            image: fedora:latest
+            install: >-
+              dnf install -y gcc gcc-c++ make pkgconf gtk4-devel qt6-qtbase-devel openssl-devel python3
+              diffutils findutils python3-pillow libjxl libjxl-utils
+          - name: Alpine Linux
+            image: alpine:latest
+            install: >-
+              apk add build-base bash coreutils gtk4.0-dev qt6-qtbase-dev openssl-dev python3 tar
+              findutils grep sed util-linux attr diffutils py3-pillow libjxl libjxl-tools
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    timeout-minutes: 45
+    steps:
+      - name: Install what it takes
+        run: ${{ matrix.install }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: make -j4 all qt tools
+      # The libraries differ, and above all libjxl: its versions have to understand each other.
+      - run: make check-crypto check-convert-gocryptfs
+
+  texts:
+    name: Scripts and descriptions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install what it takes
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck desktop-file-utils appstream mandoc python3
+      - run: make lint

@@ -1,0 +1,25 @@
+tuxfs (1.1.2-1) unstable; urgency=low
+
+  * New version. Hints about missing packages also fit Fedora and Arch.
+
+ -- The TuxFS authors <RebelPolygon@users.noreply.github.com>  Fri, 25 Dec 2026 22:00:00 +0000
+
+tuxfs (1.1.1-1) unstable; urgency=medium
+
+  * New version. Converting pictures to JPEG XL and back gives exactly the
+    same files with every version of the library libjxl, and is faster.
+
+ -- The TuxFS authors <RebelPolygon@users.noreply.github.com>  Fri, 25 Dec 2026 21:00:00 +0000
+
+tuxfs (1.1.0-1) unstable; urgency=high
+
+  * New version. Fixes several bugs that could destroy data.
+  * New package tuxfs-qt, a version for KDE Plasma and other desktops with Qt.
+
+ -- The TuxFS authors <RebelPolygon@users.noreply.github.com>  Fri, 25 Dec 2026 18:00:00 +0000
+
+tuxfs (1.0.0-1) unstable; urgency=medium
+
+  * First release.
+
+ -- The TuxFS authors <RebelPolygon@users.noreply.github.com>  Fri, 25 Dec 2026 12:00:00 +0000

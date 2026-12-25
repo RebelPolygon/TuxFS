@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-tuxfs-vault">
+    <comment>encrypted vault</comment>
+    <comment xml:lang="de">verschlüsselter Tresor</comment>
+    <comment xml:lang="fr">coffre chiffré</comment>
+    <comment xml:lang="es">almacén cifrado</comment>
+    <sub-class-of type="application/x-tar"/>
+    <icon name="org.tuxfs.TuxFS"/>
+    <glob pattern="*.tuxvault" weight="80"/>
+  </mime-type>
+</mime-info>

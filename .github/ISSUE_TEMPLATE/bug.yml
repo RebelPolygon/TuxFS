@@ -1,0 +1,57 @@
+name: Something does not work
+description: Report a problem with TuxFS
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for telling. Please do not attach vaults with private files, and no passwords.
+        For security problems, use **Report a vulnerability** in the Security tab instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead? A screenshot helps.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: What `tuxfs --version` or `tuxfs-qt --version` says
+      placeholder: TuxFS 1.1.2
+    validations:
+      required: true
+  - type: dropdown
+    id: variant
+    attributes:
+      label: Which one?
+      options: [GTK, Qt, Both]
+    validations:
+      required: true
+  - type: dropdown
+    id: package
+    attributes:
+      label: How was it installed?
+      options: [.deb, Arch package, AppImage, Portable folder, Built from source]
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: Distribution, its version, and the desktop
+      placeholder: Debian 13, KDE Plasma on Wayland
+    validations:
+      required: true
+  - type: dropdown
+    id: format
+    attributes:
+      label: Kind of vault
+      options: [gocryptfs, CryFS, Both, It has nothing to do with a vault]
+  - type: textarea
+    id: output
+    attributes:
+      label: Messages
+      description: What TuxFS prints when it is started in a terminal, if anything
+      render: text

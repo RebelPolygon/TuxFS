@@ -1,0 +1,17 @@
+#!/bin/sh
+# Starts another program without the settings that only the bundle needs.
+# GLib runs this through $GIO_LAUNCH_DESKTOP, see launcher.c.
+for v in GSK_RENDERER GDK_DEBUG GDK_PIXBUF_MODULE_FILE LIBHEIF_PLUGIN_PATH GSETTINGS_SCHEMA_DIR \
+         GIO_MODULE_DIR GIO_EXTRA_MODULES GIO_LAUNCH_DESKTOP GTK_PATH GST_PLUGIN_SYSTEM_PATH_1_0 \
+         GST_PLUGIN_SYSTEM_PATH GST_PLUGIN_PATH_1_0 GST_PLUGIN_PATH GST_REGISTRY_FORK \
+         GST_REGISTRY_1_0 GCONV_PATH XDG_DATA_DIRS FONTCONFIG_FILE TUXFS_HOME QT_PLUGIN_PATH \
+         QT_QPA_PLATFORM_PLUGIN_PATH; do
+    eval "was=\${TUXFS_WAS_$v-}"
+    # shellcheck disable=SC2154
+    if [ -n "$was" ]; then export "$v=$was"; else unset "$v"; fi
+    unset "TUXFS_WAS_$v"
+done
+unset APPIMAGE APPDIR ARGV0 OWD TUXFS_SAFE TUXFS_BUNDLE
+GIO_LAUNCHED_DESKTOP_FILE_PID=$$
+export GIO_LAUNCHED_DESKTOP_FILE_PID
+exec "$@"
