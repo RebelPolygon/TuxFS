@@ -58,7 +58,8 @@ takes the colours and icons of your desktop.
 | Any other, older ones too | `TuxFS-*-x86_64.AppImage` | `TuxFS-Qt-*-x86_64.AppImage` |
 | On a USB stick, nothing to install | `tuxfs-*-portable.tar.xz` | `tuxfs-qt-*-portable.tar.xz` |
 
-There are packages for ARM64 as well, and a .deb for RISC-V. Those have only been run in an emulator so far.
+There are packages for ARM64 as well, and a .deb for RISC-V. The tests pass on real ARM64 processors, but the windows
+have only been tried in an emulator so far.
 [How to install them, and what else is useful](docs/guide.md#installing)
 
 ## What it does

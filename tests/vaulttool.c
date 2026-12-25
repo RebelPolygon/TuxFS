@@ -450,55 +450,52 @@ static void churn(Vault *v, guint32 seed)
     }
 }
 
-/* A process that is killed can leave the last block of a gocryptfs file half
- * written; the format has nothing against that. It is the one file that was being
- * written, so there is one at most. CryFS vaults have a journal. */
+/* After a kill, the one file that was being written may be cut short. With gocryptfs, its last
+ * block can also be half written; the format has nothing against that, while CryFS has a
+ * journal. That file is deleted, so that the next kill can be judged by itself. All others
+ * have to be whole, and none of those that are only moved around may be lost. */
 static int torn;
 
 static void verify(Vault *v)
 {
     static uint8_t want[70000];
-    int whole = 0, partial = 0, kept[KEEPERS] = {0};
+    int whole = 0, cut = 0, kept[KEEPERS] = {0};
     for (int d = 0; d < 4; d++) {
         g_autofree char *dir = g_strdup_printf("/d%d", d);
-        GPtrArray *l;
+        g_autoptr(GPtrArray) l = NULL;
         must(vault_list(v, dir, true, &l), "list", dir);
         for (guint i = 0; i < l->len; i++) {
-            VaultEntry *e = l->pdata[i];
+            const VaultEntry *e = l->pdata[i];
             g_autofree char *p = vault_path_join(dir, e->name);
-            GBytes *b;
+            g_autoptr(GBytes) b = NULL;
             guint64 key = 0;
-            int keeper, r = vault_load(v, p, 0, &b);
-            if (r == -EIO && vault_type(v) == VAULT_GOCRYPTFS && !torn &&
-                sscanf(e->name, "keep-%d", &keeper) != 1) {
-                torn++;
-                must(vault_unlink(v, p), "unlink", p);
-                continue;
-            }
-            must(r, "load", p);
-            size_t n = g_bytes_get_size(b);
-            const void *data = g_bytes_get_data(b, NULL);
+            size_t n = 0;
+            int keeper = -1, r = vault_load(v, p, 0, &b);
+            if (r != -EIO || vault_type(v) != VAULT_GOCRYPTFS)
+                must(r, "load", p);
+            const void *data = b ? g_bytes_get_data(b, &n) : NULL;
             if (n >= 8)
                 memcpy(&key, data, 8);
-            if (n >= 8 && content_of(key, want) == n && !memcmp(want, data, n))
-                whole++;
-            else
-                partial++;
+            const bool good = n >= 8 && content_of(key, want) == n && !memcmp(want, data, n);
             if (sscanf(e->name, "keep-%d", &keeper) == 1) {
+                if (!good || key != (guint64)keeper + 1)
+                    die("%s is damaged", p);
                 kept[keeper]++;
-                if (key != (guint64)keeper + 1)
-                    die("%s has the wrong content", p);
             }
-            g_bytes_unref(b);
+            if (good) {
+                whole++;
+                continue;
+            }
+            r ? torn++ : cut++;
+            must(vault_unlink(v, p), "unlink", p);
         }
-        g_ptr_array_unref(l);
     }
     for (int i = 0; i < KEEPERS; i++)
         if (kept[i] != 1)
             die("keep-%d is there %d times", i, kept[i]);
-    if (partial > 2)
-        die("%d partial files", partial);
-    printf("%d files, %d cut short, %d torn\n", whole, partial, torn);
+    if (cut + torn > 1)
+        die("%d files cut short and %d torn by one kill", cut, torn);
+    printf("%d files whole, %d cut short, %d torn\n", whole, cut, torn);
 }
 
 /* ---- many threads at once --------------------------------------------------
