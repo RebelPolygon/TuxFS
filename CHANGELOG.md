@@ -2,6 +2,8 @@
 
 ## 1.1.2
 
+The first version on GitHub.
+
 - Hints about missing decoders now name the right packages on Fedora, Arch and their relatives as well. A HEIC picture is
   no longer called broken if only the decoder for it is missing.
 - `make install` tells the desktop about vault files, and `make uninstall` removes TuxFS again.
