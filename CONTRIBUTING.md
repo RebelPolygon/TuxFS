@@ -72,7 +72,8 @@ make -j4 check
 | `packaging/arch/PKGBUILD` | Arch packages of both versions, with `makepkg -s` in that folder |
 | `packaging/build-bundle.sh` | AppImage and portable folder |
 
-A tag like `v1.1.0` makes a draft release with all of them, see `.github/workflows/release.yml`.
+*Run workflow* for "Packages" on the Actions page makes a draft of a release with all of them, see
+`.github/workflows/release.yml`. The version comes from the `Makefile`, and what has changed from `CHANGELOG.md`.
 
 ## Licence
 
