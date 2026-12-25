@@ -45,7 +45,13 @@ jobs:
               packaging/release-notes.md > notes.md
           awk -v v="## ${TAG#v}" '$0 == v { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > changes.md
           grep -q . changes.md
+          # Here, GitHub shows each line break as one, so there may only be those that are meant.
           cat changes.md >> notes.md
+          awk 'function out() { if (t != "") print t; t = "" }
+              /^$/ { out(); print; next }
+              /^(- |#|\|)/ { out(); t = $0; next }
+              { sub(/^ +/, ""); t = t (t == "" ? "" : " ") $0 }
+              END { out() }' notes.md > text.md
         env:
           TAG: ${{ steps.version.outputs.tag }}
       # If there is a draft of this version already, its text stays as it is.
@@ -55,7 +61,7 @@ jobs:
           case $(gh release view "$TAG" --json isDraft --jq .isDraft) in
               true) gh release edit "$TAG" --target "$GITHUB_SHA" --title "$title" ;;
               false) echo "$TAG is published already, so the Makefile needs a new version."; exit 1 ;;
-              *) gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$title" --notes-file notes.md ;;
+              *) gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$title" --notes-file text.md ;;
           esac
         env:
           GH_TOKEN: ${{ github.token }}
