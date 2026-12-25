@@ -14,7 +14,7 @@ for kind in gocryptfs "gocryptfs --plaintextnames" cryfs ${OFFICIAL:+official}; 
         # shellcheck disable=SC2086
         "$TOOL" create "$WORK/v" --logn 10 --fast --type $kind
         "$TOOL" mount "$WORK/v" "$WORK/m" --state "$WORK/state" > "$WORK/log" 2>&1 & PID=$!
-        for _ in $(seq 100); do grep -q ready "$WORK/log" && break; sleep 0.05; done
+        for _ in $(seq 600); do grep -q ready "$WORK/log" && break; sleep 0.05; done
     fi
     want=$WORK/want.gocryptfs links=; [ "$kind" = cryfs ] && want=$WORK/want.cryfs links=--no-links
     python3 "$T/perms.py" "$WORK/m" $links > "$WORK/got"

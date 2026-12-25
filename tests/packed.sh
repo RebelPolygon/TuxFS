@@ -44,7 +44,7 @@ mkdir small && mount -t tmpfs -o size=1m tmpfs small 2>/dev/null && {
     umount small; is "a drive that is gone" "$("$PT" finish small/f.tuxvault id)" ""; is "the file is made again" "$(names small/f.tuxvault)" "/big /first"; }
 
 # Two sessions of the same user, a crash while writing, and a link in place of the file.
-"$PT" finish f.tuxvault id; "$TOOL" pack v f.tuxvault; coproc OTHER { STAY=1 "$PT" prepare f.tuxvault id; }; sleep 0.4
+"$PT" finish f.tuxvault id; "$TOOL" pack v f.tuxvault; coproc OTHER { STAY=1 "$PT" prepare f.tuxvault id; }; read -r _ <&"${OTHER[0]}"
 is "a second session cannot open it" "$("$PT" prepare f.tuxvault id) $("$PT" finish f.tuxvault id)" "ERROR This vault is open in another session*ERROR *"; eval "exec ${OTHER[1]}>&-"; wait "$OTHER_PID" 2> /dev/null
 is "... but once that has ended" "$("$PT" prepare f.tuxvault id)" ""; new /more; touch .f.tuxvault.abcdef.part f.tuxvault.part; (flock 9; "$PT" finish f.tuxvault id; ls -A | grep '[.]part$' | xargs > parts) 9> .f.tuxvault.ghijkl.part
 is "leftovers of a crash go, what is being written stays" "$(cat parts)" ".f.tuxvault.ghijkl.part f.tuxvault.part"; rm -f .f.tuxvault.ghijkl.part f.tuxvault.part
@@ -52,9 +52,9 @@ mkdir far; mv f.tuxvault far/; ln -s far/f.tuxvault f.tuxvault; "$PT" prepare f.
 is "if the file is a link, it stays one" "$(readlink f.tuxvault) $(names far/f.tuxvault) $(ls far)" "far/f.tuxvault *linked* f.tuxvault"
 
 # Somebody else writes to the file while we do.
-mkdir large; head -c 100000000 /dev/urandom > large/data; cp far/f.tuxvault theirs; "$PT" prepare f.tuxvault id; "$TOOL" import "$C/id" large --state "st$RANDOM$RANDOM"
-"$PT" finish f.tuxvault id > out & for _ in {1..500}; do ls -A far | grep -q part && break; sleep 0.002; done
-touch theirs; mv theirs far/f.tuxvault; wait $!; is "a file that changes while ours is written is kept, too" "$(cat out) $(ls far | wc -l) $(names far/f.tuxvault)" "NOTICE *next to it* 2 *linked*"; rm -rf large far/f\ *
+mkdir large; head -c 3000000 /dev/urandom > large/data; cp far/f.tuxvault theirs; "$PT" prepare f.tuxvault id; "$TOOL" import "$C/id" large --state "st$RANDOM$RANDOM"
+MEANWHILE="ls -A far | grep -q part && touch theirs && mv theirs far/f.tuxvault" "$PT" finish f.tuxvault id > out
+is "a file that changes while ours is written is kept, too" "$(cat out) $(ls far | wc -l) $(names far/f.tuxvault)" "NOTICE *next to it* 2 *linked*"; rm -rf large far/f\ *
 
 # Changes that leave no other trace, files nobody may read, and files that vanish.
 "$PT" prepare f.tuxvault id; x=$(find "$C/id" -type f -size +40c ! -name '*conf*' | tail -1); m=$(stat -c %y "$x"); printf X | dd of="$x" bs=1 seek=50 conv=notrunc status=none; touch -d "$m" "$x"
@@ -69,6 +69,6 @@ is "a file whose end is missing" "$("$PT" prepare f.tuxvault id)" "DAMAGED*NOTIC
 cp whole.tuxvault f.tuxvault; printf 'broken header' | dd of=f.tuxvault bs=512 seek=$(($(stat -c %s f.tuxvault) / 1024)) conv=notrunc status=none; is "... nor one with a broken part" "$("$PT" prepare f.tuxvault id)" "DAMAGED*"; "$PT" finish f.tuxvault id
 
 # The computer went off before the working copy was on the disk.
-cp whole.tuxvault f.tuxvault; SETTLE=1 "$PT" prepare f.tuxvault id; is "a working copy settles on the disk" "$(grep boot "$C/id.ini")" "boot="
+cp whole.tuxvault f.tuxvault; SETTLE="$C/id.ini" "$PT" prepare f.tuxvault id; is "a working copy settles on the disk" "$(grep boot "$C/id.ini")" "boot="
 new /kept; sed -i 's/^boot=.*/boot=another-start/' "$C/id.ini"; is "if the power went before that, it is not used" "$("$PT" waiting x id; "$PT" prepare f.tuxvault id)" "nothing*NOTICE The computer went off*"; is "... but the file" "$("$TOOL" tree "$C/id" --state "st$RANDOM$RANDOM" 2>&1 | awk '{print $NF}' | xargs)" "/first /large"; "$PT" finish f.tuxvault id
 exit $bad

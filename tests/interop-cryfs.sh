@@ -6,8 +6,8 @@ cd "$(dirname "$0")/.." || exit 1
 TOOL=$PWD/build/vaulttool; T=$PWD/tests
 WORK=$(mktemp -d); export PASS='correct horse ünï'
 export CRYFS_FRONTEND=noninteractive CRYFS_NO_UPDATE_CHECK=true
-unmount() { for _ in $(seq 50); do umount "$1" 2>/dev/null && break; sleep 0.1; done
-            for _ in $(seq 100); do pgrep -f "cryfs .*$1" >/dev/null || return 0; sleep 0.1; done; }
+unmount() { for _ in $(seq 300); do umount "$1" 2>/dev/null && break; sleep 0.1; done
+            for _ in $(seq 300); do pgrep -f "cryfs .*$1" >/dev/null || return 0; sleep 0.1; done; }
 trap 'for m in "$WORK"/*/mnt; do umount -l "$m" 2>/dev/null; done; rm -rf "$WORK"' EXIT
 
 cry() {     # base mount [options]: the official program

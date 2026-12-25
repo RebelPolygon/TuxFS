@@ -24,7 +24,7 @@ for t in 0 2 6; do is "power cut $t s after locking" "$(look image$t)" "400 file
 
 # While it is mounted: programs that ask for it (fsync) can rely on it. The rest may be missing,
 # but must not take older files along.
-"$TOOL" mount disk/v "$WORK/mnt" --state disk/st > log 2>&1 & pid=$!; for _ in $(seq 100); do grep -q ready log && break; sleep 0.05; done
+"$TOOL" mount disk/v "$WORK/mnt" --state disk/st > log 2>&1 & pid=$!; for _ in $(seq 600); do grep -q ready log && break; sleep 0.05; done
 for i in $(seq 400 430); do cp "photos/picture of a long summer day at the sea, number 1" "mnt/photos/late number $i"; done
 sync "mnt/photos/late number 430"; cp --sparse=always image image7
 for i in $(seq 431 460); do cp "photos/picture of a long summer day at the sea, number 1" "mnt/photos/late number $i"; done

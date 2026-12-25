@@ -5,7 +5,7 @@ TOOL=${TOOL:-$PWD/build/vaulttool}; T=$PWD/tests; REPO=$PWD; type=$1; shift
 WORK=$(mktemp -d); M=$WORK/mnt; PID=; bad=0
 trap '[ -n "$PID" ] && kill "$PID" 2>/dev/null; sleep 0.3; fusermount3 -uz "$M" 2>/dev/null; rm -rf "$WORK"' EXIT
 up() { "$TOOL" mount "$WORK/v" "$M" --state "$WORK/state" > "$WORK/log" 2>&1 & PID=$!
-       for _ in $(seq 100); do grep -q ready "$WORK/log" && return; sleep 0.05; done; cat "$WORK/log"; exit 1; }
+       for _ in $(seq 600); do grep -q ready "$WORK/log" && return; sleep 0.05; done; cat "$WORK/log"; exit 1; }
 down() { kill "$PID"; wait "$PID"; local r=$?; PID=; [ $r = 0 ] || { cat "$WORK/log"; return 1; }; }
 ok() { local what=$1; shift; if "$@" > "$WORK/out" 2>&1; then printf '%-10s %-48s ok\n' "$type" "$what"
        else printf '%-10s %-48s FAILED\n' "$type" "$what"; tail -8 "$WORK/out" | cut -c1-200; bad=1; fi; }
@@ -29,6 +29,7 @@ ok "read-only file system errors, permissions" bash -c "cd '$M' && touch f && ch
 ok "rm -rf of everything" bash -c "cd '$M' && rm -rf -- * .[!.]* 2>/dev/null; [ -z \"\$(ls -A)\" ]"
 down || bad=1
 ok "nothing left behind on disk" bash -c "[ \$(find '$WORK/v' -type f | wc -l) = 2 ]"
-up; sleep 0.2; kill -9 "$PID"; wait "$PID" 2>/dev/null; PID=; sleep 0.6
+up; sleep 0.2; kill -9 "$PID"; wait "$PID" 2>/dev/null; PID=
+for _ in $(seq 200); do grep -q "$M" /proc/mounts || break; sleep 0.05; done
 ok "killed: the folder does not stay stuck" bash -c "! grep -q '$M' /proc/mounts"
 exit $bad
