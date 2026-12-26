@@ -2,8 +2,8 @@
 
 TuxFS has two formats of its own, for vaults in one file and for repair data. Both are optional, and both only wrap
 what is encrypted already: neither contains keys, names or contents in the clear. This is what other programs need to
-know to read them. If you only want your files, [the guide](guide.md#getting-your-files-out-without-tuxfs) has the few
-commands it takes. Besides, there is [a checksum](#the-checksum-in-jpeg-xl-files) in some pictures inside of a vault.
+know to read them. If you only want your files, [this page](without-tuxfs.md) has the few commands
+it takes. Besides, there is [a checksum](#the-checksum-in-jpeg-xl-files) in some pictures inside of a vault.
 
 The formats of the vaults themselves are those of
 [gocryptfs](https://nuetzlich.net/gocryptfs/forward_mode_crypto/) (version 2) and

@@ -50,7 +50,7 @@ package_tuxfs() {
   depends=(cairo gdk-pixbuf2 glib2 glibc gtk4 hicolor-icon-theme openssl pango)
   optdepends=("${_optional[@]}" 'webp-pixbuf-loader: WebP pictures')
   _make DESTDIR="$pkgdir" install
-  install -Dm644 "$srcdir/tuxfs-$pkgver"/{README,CHANGELOG}.md "$srcdir/tuxfs-$pkgver/docs/guide.md" \
+  install -Dm644 "$srcdir/tuxfs-$pkgver"/{README,CHANGELOG}.md "$srcdir/tuxfs-$pkgver"/docs/{guide,formats,without-tuxfs}.md \
           -t "$pkgdir/usr/share/doc/tuxfs"
 }
 
@@ -60,6 +60,6 @@ package_tuxfs-qt() {
   optdepends=("${_optional[@]}" 'qt6-wayland: running on Wayland' 'qt6-svg: SVG pictures and icons'
               'qt6-imageformats: WebP and TIFF pictures')
   _make DESTDIR="$pkgdir" install-qt
-  install -Dm644 "$srcdir/tuxfs-$pkgver"/{README,CHANGELOG}.md "$srcdir/tuxfs-$pkgver/docs/guide.md" \
+  install -Dm644 "$srcdir/tuxfs-$pkgver"/{README,CHANGELOG}.md "$srcdir/tuxfs-$pkgver"/docs/{guide,formats,without-tuxfs}.md \
           -t "$pkgdir/usr/share/doc/tuxfs-qt"
 }

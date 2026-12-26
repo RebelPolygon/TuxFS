@@ -15,7 +15,7 @@
 > because it's a finished, audited product. Both vault formats were written from scratch with the help of an AI, and no
 > one has independently reviewed the code. It's tested heavily against the official programs, but keep backups of
 > anything you can't afford to lose. You're never locked in: `gocryptfs` and `cryfs` open the same vaults, and
-> [your files come out without TuxFS](docs/guide.md#getting-your-files-out-without-tuxfs) at any time.
+> [your files come out without TuxFS](docs/without-tuxfs.md) at any time.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/files-dark.png">
