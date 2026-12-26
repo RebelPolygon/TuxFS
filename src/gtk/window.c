@@ -994,17 +994,24 @@ void front_token(const char *new)
     token = g_strdup(new);
 }
 
-void front_show(void)
+/* Until this is done, some desktops show that they wait for it. */
+static void use_token(void)
 {
-    gtk_widget_set_visible(GTK_WIDGET(window), TRUE);
     if (token)
         gtk_window_set_startup_id(window, token);
     g_clear_pointer(&token, g_free);
+}
+
+void front_show(void)
+{
+    gtk_widget_set_visible(GTK_WIDGET(window), TRUE);
+    use_token();
     gtk_window_present(window);
 }
 
 void main_window_hide(void)
 {
+    use_token();
     main_window_remember();
     gtk_widget_set_visible(GTK_WIDGET(window), FALSE);
 }

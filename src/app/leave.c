@@ -110,16 +110,18 @@ static bool much_to_write(TfVault *tv)
  * the window comes back, as the computer or a drive had better stay on until it is done. */
 static void vanish(void)
 {
-    if (background_is_on() || came_back)
+    const bool in_sight = !out_of_sight && !background_is_on();
+    if (came_back)
         return;
-    for (guint i = 0; !out_of_sight && i < current->all->len; i++) {
+    for (guint i = 0; in_sight && i < current->all->len; i++) {
         const Leaver *l = current->all->pdata[i];
         if (l->tv->vault && much_to_write(l->tv))
             return;
     }
-    if (!out_of_sight)
+    if (in_sight) {
         front_hide();
-    out_of_sight = true;
+        out_of_sight = true;
+    }
     if (!sight_timer)
         sight_timer = g_timeout_add(PATIENCE, takes_longer, NULL);
 }

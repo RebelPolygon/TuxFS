@@ -32,6 +32,8 @@ void front_hide(void)
     for (QWidget *w : QApplication::topLevelWidgets())
         if (w->isVisible() && !w->isModal() && dynamic_cast<QDialog *>(w))
             w->close();
+    if (qEnvironmentVariableIsSet("XDG_ACTIVATION_TOKEN"))
+        win->activateWindow();      /* the desktop waits until this is used */
     win->saveSize();
     win->hide();
 }

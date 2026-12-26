@@ -1,5 +1,5 @@
 # TuxFS - build with "make", test with "make check", install with "make install".
-VERSION   := 1.2.0
+VERSION   := 1.3.0
 APP_ID    := org.tuxfs.TuxFS
 PREFIX    ?= /usr/local
 DESTDIR   ?=

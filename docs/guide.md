@@ -34,29 +34,29 @@ with `tuxfs-qt` or `TuxFS-Qt`.
 **Ubuntu 24.04, Debian 13, Mint 22 and newer**
 
 ```bash
-sudo apt install ./tuxfs_1.2.0-1_amd64.deb
+sudo apt install ./tuxfs_1.3.0-1_amd64.deb
 ```
 
 **Arch and relatives**
 
 ```bash
-sudo pacman -U tuxfs-1.2.0-1-x86_64.pkg.tar.zst
+sudo pacman -U tuxfs-1.3.0-1-x86_64.pkg.tar.zst
 ```
 
 **Any other system, such as Fedora or openSUSE: the AppImage**
 
 ```bash
-chmod +x TuxFS-1.2.0-x86_64.AppImage
+chmod +x TuxFS-1.3.0-x86_64.AppImage
 ```
 
 ```bash
-./TuxFS-1.2.0-x86_64.AppImage
+./TuxFS-1.3.0-x86_64.AppImage
 ```
 
 With *Settings → Other → Entry in the applications menu*, it is among your other programs afterwards, and opens vault
 files. If you move the AppImage, start it once from its new place.
 
-**From a USB stick:** unpack `tuxfs-1.2.0-x86_64-portable.tar.xz` there and start `tuxfs` in the folder. It keeps its
+**From a USB stick:** unpack `tuxfs-1.3.0-x86_64-portable.tar.xz` there and start `tuxfs` in the folder. It keeps its
 settings in that folder, and finds vaults on the same stick again on other computers.
 
 The AppImage and the portable folder bring everything along, down to the C library and the video decoders. Only
@@ -149,6 +149,21 @@ without use, as the settings say.
 - If another program still uses the mounted folder or a file you opened with it, the vault stays open, and a
   notification names that program. It is locked as soon as that is possible.
 - If changes cannot be written, because the disk is full for example, the vault stays open so that nothing gets lost.
+
+## In the system tray
+
+*Settings → System tray* adds an icon to the panel. Its lock is open while a vault is open, and when the pointer rests
+on it, it tells how many are. It can be in colour, in one colour that follows the panel, white, or black.
+
+- A click shows TuxFS or hides it. The menu locks and unlocks each vault, or locks all of them.
+- With *Closing the window only hides it*, TuxFS stays in the tray when you close its window. The vaults stay open, and
+  texts that are not saved stay as they are. *Quit* in the menu or `Ctrl+Q` locks everything and ends TuxFS.
+- Vaults still get locked with the screen, before the computer sleeps, or when they are not used, as the settings say.
+- If TuxFS starts when you log in, only the icon appears, unless a vault needs its password.
+
+KDE Plasma, Xfce, Cinnamon, LXQt and others have a place for such icons. GNOME gets one with the extension
+[AppIndicator and KStatusNotifierItem Support](https://extensions.gnome.org/extension/615/appindicator-support/), which
+Ubuntu already has. Where there is no such place, closing the window locks everything as usual.
 
 ## Unlocking without a password
 
@@ -246,7 +261,7 @@ Not every program can show JPEG XL yet, which matters if you mount the vault or 
   Start it with `TUXFS_SAFE=1` in front:
 
   ```bash
-  TUXFS_SAFE=1 ./TuxFS-1.2.0-x86_64.AppImage
+  TUXFS_SAFE=1 ./TuxFS-1.3.0-x86_64.AppImage
   ```
 
 - **Films do not play:** the settings list at the end which parts are missing and what their packages are called.

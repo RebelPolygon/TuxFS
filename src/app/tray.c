@@ -26,6 +26,8 @@ static guint item_object, menu_object, name;
 static int percent = -1;            /* of what is being worked on; -1: nothing */
 static guint soon;
 
+static void ask_for_host(void);
+
 /* ---- pictures ---------------------------------------------------------------------------- */
 
 /* The penguin that is a lock, in 16 by 16 points. Only filled shapes: desktops can give those
@@ -36,7 +38,7 @@ static guint soon;
              "M8.9 10a.95 1.05 0 1 0 1.9 0a.95 1.05 0 1 0-1.9 0z" \
              "M6.6 11.75C7.2 11.25 8.8 11.25 9.4 11.75 9.4 12.2 8.5 13.1 8 13.1S6.6 12.2 6.6 11.75z"
 #define SHUT "M3.9 7V4.9a4.1 4.1 0 0 1 8.2 0V7h-1.7V4.9a2.4 2.4 0 0 0-4.8 0V7z"
-#define OPEN "M3.9 7V4.4a4.1 4.1 0 0 1 8.2 0V4.500h-1.7V4.400a2.4 2.4 0 0 0-4.8 0V7z"
+#define OPEN "M3.9 7V4.4a4.1 4.1 0 0 1 8.2 0h-1.7a2.4 2.4 0 0 0-4.8 0V7z"
 
 /* color: NULL for that of the desktop, which puts it there itself. The class is KDE's way to do
  * so, and "-symbolic" at the end of the name is that of the others. */
@@ -115,7 +117,7 @@ typedef struct {
     bool  off;                      /* cannot be chosen now */
 } Entry;
 
-enum { SHOW = 1, LOCK_ALL, SETTINGS, QUIT, LINE_1, LINE_2, VAULTS = 100 };
+enum { SHOW = 1, MORE, LOCK_ALL, SETTINGS, QUIT, LINE_1, LINE_2, VAULTS = 100 };
 #define MOST_VAULTS 15
 
 static GArray *entries;             /* of Entry */
@@ -161,6 +163,8 @@ static GArray *entries_now(void)
         add(a, number_of(tv),
             g_strdup_printf(tv->vault ? "Lock “%s”" : "Unlock “%s”…", tv->name), tv->busy);
     }
+    if (n > MOST_VAULTS)
+        add(a, MORE, g_strdup("More vaults…"), false);
     if (n > 1)
         add(a, LOCK_ALL, g_strdup("Lock all vaults"), !any_open());
     add(a, LINE_2, NULL, false);
@@ -226,7 +230,7 @@ static void chosen(int id)
 {
     if (!entry_of(id))              /* it has changed since */
         return;
-    if (id == SHOW) {
+    if (id == SHOW || id == MORE) {
         app_show();
     } else if (id == LOCK_ALL) {
         leave_all(LEAVE_STAY);
@@ -456,6 +460,8 @@ static void registered(GObject *src, GAsyncResult *res, gpointer which)
     g_autoptr(GVariant) r =
         g_dbus_connection_call_finish(G_DBUS_CONNECTION(src), res, NULL);
     shown = r && name == GPOINTER_TO_UINT(which);
+    if (shown && !host)
+        ask_for_host();             /* not all desktops say so when that changes */
 }
 
 static void got_name(GDBusConnection *c, const char *own, gpointer data)
