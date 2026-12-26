@@ -132,7 +132,8 @@ that includes the subtitles that belong to it. The program sees nothing else of 
 Every program you run can use it until the vault is locked. TuxFS does not need the official `gocryptfs` or `cryfs`
 for that.
 
-If you close the window while a vault is mounted, TuxFS goes on without it and says so in a notification.
+If you close the window while a vault is mounted, TuxFS goes on without it and says so in a notification. If you have
+switched on the [icon in the system tray](#in-the-system-tray), it shows that too, and its menu can lock the vault.
 
 Other programs may leave traces of what they open: preview pictures in `~/.cache/thumbnails` and names in the list of
 recently used files. TuxFS removes both for its mounted folders when a vault is locked, but it cannot know about
@@ -155,7 +156,8 @@ without use, as the settings say.
 *Settings → System tray* adds an icon to the panel. Its lock is open while a vault is open, and when the pointer rests
 on it, it tells how many are. It can be in colour, in one colour that follows the panel, white, or black.
 
-- A click shows TuxFS or hides it. The menu locks and unlocks each vault, or locks all of them.
+- A click shows TuxFS or hides it. In GNOME, a double click does that, and a single one opens the menu.
+- The menu locks and unlocks each vault, or locks all of them.
 - With *Closing the window only hides it*, TuxFS stays in the tray when you close its window. The vaults stay open, and
   texts that are not saved stay as they are. *Quit* in the menu or `Ctrl+Q` locks everything and ends TuxFS.
 - Vaults still get locked with the screen, before the computer sleeps, or when they are not used, as the settings say.
@@ -163,7 +165,7 @@ on it, it tells how many are. It can be in colour, in one colour that follows th
 
 KDE Plasma, Xfce, Cinnamon, LXQt and others have a place for such icons. GNOME gets one with the extension
 [AppIndicator and KStatusNotifierItem Support](https://extensions.gnome.org/extension/615/appindicator-support/), which
-Ubuntu already has. Where there is no such place, closing the window locks everything as usual.
+Ubuntu already has. Where there is no such place, closing the window works as usual.
 
 ## Unlocking without a password
 

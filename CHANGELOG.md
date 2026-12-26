@@ -6,8 +6,8 @@
 
 - An icon in the system tray, if you want one: *Settings → System tray*. It can be in colour, in one colour that follows
   the panel, white, or black. Its lock is open while a vault is, and its menu locks and unlocks vaults.
-- With the icon, closing the window can leave TuxFS in the tray, with the vaults open. That is a switch of its own:
-  without it, closing the window still locks everything.
+- With the icon, closing the window can leave TuxFS in the tray, with the vaults open. That is a switch of its own.
+  Without it, closing the window locks the vaults as before.
 - TuxFS can start with the session without showing its window: only the icon appears.
 
 ## 1.2.0
