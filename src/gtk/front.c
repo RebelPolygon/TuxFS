@@ -23,15 +23,27 @@ void front_hold_session(const char *why, bool work)
         gtk_application_uninhibit(app, before);
 }
 
+/* Dialogs hold up the window until they are answered, others do not. */
 bool front_has_dialogs(void)
 {
     GListModel *windows = gtk_window_get_toplevels();
     for (guint i = 0; i < g_list_model_get_n_items(windows); i++) {
-        g_autoptr(GtkWidget) w = g_list_model_get_item(windows, i);
-        if (w != GTK_WIDGET(main_window()) && gtk_widget_get_visible(w))
+        g_autoptr(GtkWindow) w = g_list_model_get_item(windows, i);
+        if (gtk_window_get_modal(w) && gtk_widget_get_visible(GTK_WIDGET(w)))
             return true;
     }
     return false;
+}
+
+void front_hide(void)
+{
+    GListModel *windows = gtk_window_get_toplevels();
+    for (guint i = g_list_model_get_n_items(windows); i-- > 0;) {
+        g_autoptr(GtkWindow) w = g_list_model_get_item(windows, i);
+        if (w != main_window() && !gtk_window_get_modal(w))
+            gtk_window_destroy(w);
+    }
+    main_window_hide();
 }
 
 bool front_has_focus(void)

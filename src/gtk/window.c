@@ -986,13 +986,24 @@ static gboolean close_request(GtkWindow *w, gpointer data)
     return TRUE;
 }
 
+static char *token;                 /* for coming to the front */
+
+void front_token(const char *new)
+{
+    g_free(token);
+    token = g_strdup(new);
+}
+
 void front_show(void)
 {
     gtk_widget_set_visible(GTK_WIDGET(window), TRUE);
+    if (token)
+        gtk_window_set_startup_id(window, token);
+    g_clear_pointer(&token, g_free);
     gtk_window_present(window);
 }
 
-void front_hide(void)
+void main_window_hide(void)
 {
     main_window_remember();
     gtk_widget_set_visible(GTK_WIDGET(window), FALSE);

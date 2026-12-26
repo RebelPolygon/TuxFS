@@ -235,8 +235,9 @@ void front_withdraw(gpointer question)
 
 bool front_has_dialogs(void)
 {
+    /* Others do not hold up the window. */
     for (const QWidget *w : QApplication::topLevelWidgets())
-        if (w->isVisible() && dynamic_cast<const QDialog *>(w))
+        if (w->isVisible() && w->isModal() && dynamic_cast<const QDialog *>(w))
             return true;
     return choosing();
 }

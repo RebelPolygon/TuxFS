@@ -61,16 +61,19 @@ static void start_unlocked(TfVault *tv, GError *error, gpointer data)
     toast("“%s” could not be unlocked: %s", tv->name, error->message);
 }
 
-/* Waits for them. With one of them mounted, and none that needs a password, there is no
- * need for the window. */
+/* Waits for them, and for the panel, which may be starting as well. With an icon there or a
+ * mounted vault, and none that needs a password, there is no need for the window. */
 static gboolean start_settled(gpointer app)
 {
+    static int waited;
     for (guint i = 0; i < g_list_model_get_n_items(vaults()); i++) {
         g_autoptr(TfVault) tv = g_list_model_get_item(vaults(), i);
         if (tv->busy && !user_needed)
             return G_SOURCE_CONTINUE;
     }
-    if (in_background && (user_needed || !background_begin(true)))
+    if (in_background && !user_needed && settings.tray && !tray_is_there() && ++waited < 100)
+        return G_SOURCE_CONTINUE;
+    if (in_background && (user_needed || !(background_to_tray() || background_begin(true))))
         front_show();
     in_background = false;
     g_application_release(app);
@@ -109,6 +112,7 @@ static void startup(GApplication *app, gpointer data)
     settings_watch();
     vaults_watch();
     guard_init();
+    tray_init();
     g_action_map_add_action_entries(G_ACTION_MAP(app), actions, G_N_ELEMENTS(actions), app);
     front_start(app);
     unlock_at_start();

@@ -410,6 +410,8 @@ void leave_all(LeaveThen then)
 
 void leave_window(void)
 {
+    if (settings.close_to_tray && background_to_tray())
+        return;
     if (settings.keep_in_background && vaults_mounted(NULL))
         leave_some(true, true, LEAVE_HIDE);
     else

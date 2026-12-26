@@ -19,6 +19,9 @@ private:
     void addMountDir(QVBoxLayout *to);
     void addAutostart(QVBoxLayout *to);
     void addLauncher(QVBoxLayout *to);
+    void addTray(QVBoxLayout *to);
+    QComboBox *addChoice(QVBoxLayout *to, const QString &title, const QStringList &all,
+                         const QString &text, QLabel **about = nullptr);
     void showMountDir();
     void changed() { buttons->button(QDialogButtonBox::Apply)->setEnabled(true); }
     void apply();
@@ -30,12 +33,13 @@ private:
         bool      *setting, was;                /* when the box was last set by us */
     };
     QList<Check>      checks;
-    QComboBox        *idle;
+    QComboBox        *idle, *look;
+    QLabel           *look_note;
     QCheckBox        *autostart = nullptr, *launcher = nullptr;
     QLineEdit        *mount_place;
     /* As it is chosen here, and as it was last time. */
     QByteArray        mount_dir = settings.mount_dir, mount_was = mount_dir;
-    int               idle_was = 0;
+    int               idle_was = 0, look_was = settings.tray;
 };
 
 static const int idle_minutes[] = {0, 1, 2, 5, 10, 15, 30, 60, 120, 240};
@@ -98,7 +102,7 @@ QVBoxLayout *Prefs::addPage(const char *own, const char *themed, const QString &
 }
 
 /* What it is about is told right below it. */
-static void add_with(QVBoxLayout *to, QWidget *what, QLayout *row, const QString &text)
+static QLabel *add_with(QVBoxLayout *to, QWidget *what, QLayout *row, const QString &text)
 {
     const QStyle *s = what->style();
     auto *both = new QVBoxLayout;
@@ -107,8 +111,9 @@ static void add_with(QVBoxLayout *to, QWidget *what, QLayout *row, const QString
         both->addLayout(row);
     else
         both->addWidget(what);
+    QLabel *about = nullptr;
     if (!text.isEmpty()) {
-        QLabel *about = small_label(text);
+        about = small_label(text);
         if (!row)
             about->setContentsMargins(s->pixelMetric(QStyle::PM_IndicatorWidth) +
                                           s->pixelMetric(QStyle::PM_CheckBoxLabelSpacing), 0,
@@ -118,6 +123,7 @@ static void add_with(QVBoxLayout *to, QWidget *what, QLayout *row, const QString
     }
     to->addLayout(both);
     to->addSpacing(8);
+    return about;
 }
 
 QCheckBox *Prefs::addCheck(QVBoxLayout *to, const QString &title, const QString &text,
@@ -133,22 +139,50 @@ QCheckBox *Prefs::addCheck(QVBoxLayout *to, const QString &title, const QString 
     return box;
 }
 
-void Prefs::addIdle(QVBoxLayout *to)
+/* One of several, in the same line as the title. */
+QComboBox *Prefs::addChoice(QVBoxLayout *to, const QString &title, const QStringList &all,
+                            const QString &text, QLabel **about)
 {
     auto *row = new QHBoxLayout;
-    auto *title = new QLabel("Lock vaults that are not used");
-    idle = new QComboBox;
-    idle->addItems({"Never", "1 minute", "2 minutes", "5 minutes", "10 minutes", "15 minutes",
-                    "30 minutes", "1 hour", "2 hours", "4 hours"});
+    auto *name = new QLabel(title);
+    auto *box = new QComboBox;
+    box->addItems(all);
+    name->setBuddy(box);
+    row->setSpacing(12);
+    row->addWidget(name);
+    row->addWidget(box);
+    row->addStretch();
+    QLabel *l = add_with(to, box, row, text);
+    if (about)
+        *about = l;
+    return box;
+}
+
+void Prefs::addIdle(QVBoxLayout *to)
+{
+    idle = addChoice(to, "Lock vaults that are not used",
+                     {"Never", "1 minute", "2 minutes", "5 minutes", "10 minutes", "15 minutes",
+                      "30 minutes", "1 hour", "2 hours", "4 hours"},
+                     "Counts from the last click, key or access to a file.");
     idle_was = idle_choice(settings.idle_minutes);
     idle->setCurrentIndex(idle_was);
-    title->setBuddy(idle);
-    row->setSpacing(12);
     connect(idle, &QComboBox::currentIndexChanged, this, [this] { changed(); });
-    row->addWidget(title);
-    row->addWidget(idle);
-    row->addStretch();
-    add_with(to, idle, row, "Counts from the last click, key or access to a file.");
+}
+
+void Prefs::addTray(QVBoxLayout *to)
+{
+    QStringList all;
+    for (int i = 0; tray_looks[i]; i++)
+        all << tray_looks[i];
+    look = addChoice(to, "Icon in the system tray", all, tray_about(), &look_note);
+    look->setCurrentIndex(look_was);
+    QCheckBox *closing = addCheck(to, "Closing the window only hides it",
+                                  "TuxFS stays in the tray then, and vaults stay open until you "
+                                  "lock them or quit.", &settings.close_to_tray);
+    closing->setEnabled(settings.tray != TRAY_OFF);
+    connect(look, &QComboBox::currentIndexChanged, closing,
+            [closing](int i) { closing->setEnabled(i != TRAY_OFF); });
+    connect(look, &QComboBox::activated, this, [this] { changed(); });
 }
 
 void Prefs::addAutostart(QVBoxLayout *to)
@@ -230,6 +264,10 @@ Prefs::Prefs()
              "Closing the window then leaves them usable. Otherwise it locks every vault.",
              &settings.keep_in_background);
     addAutostart(p);
+    p->addStretch();
+
+    p = addPage("sidebar", "preferences-desktop-notification", "System tray");
+    addTray(p);
     p->addStretch();
 
     p = addPage("unlock", "preferences-security", "What may leave the app");
@@ -315,6 +353,10 @@ void Prefs::refresh()
         mount_dir = mount_was;
         showMountDir();
     }
+    if (look->currentIndex() == look_was)
+        look->setCurrentIndex(settings.tray);
+    look_was = settings.tray;
+    look_note->setText(tray_about());
 }
 
 void Prefs::apply()
@@ -328,11 +370,14 @@ void Prefs::apply()
     /* The other TuxFS may have changed what was not changed here. */
     if (idle->currentIndex() != idle_was)
         settings.idle_minutes = idle_minutes[idle->currentIndex()];
+    if (look->currentIndex() != look_was)
+        settings.tray = look->currentIndex();
     if (mount_dir != mount_was) {
         g_free(settings.mount_dir);
         settings.mount_dir = g_strdup(mount_dir);
     }
     idle_was = idle->currentIndex();
+    look_was = look->currentIndex();
     mount_was = mount_dir;
     settings_save();
     settings_tell();

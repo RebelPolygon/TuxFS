@@ -17,8 +17,21 @@ void front_show(void)
     win->activateWindow();
 }
 
+void front_token(const char *token)
+{
+    qputenv("XDG_ACTIVATION_TOKEN", token);     /* Qt looks there */
+}
+
+void front_prefs(void)
+{
+    prefs_show();
+}
+
 void front_hide(void)
 {
+    for (QWidget *w : QApplication::topLevelWidgets())
+        if (w->isVisible() && !w->isModal() && dynamic_cast<QDialog *>(w))
+            w->close();
     win->saveSize();
     win->hide();
 }

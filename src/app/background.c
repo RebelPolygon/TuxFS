@@ -1,12 +1,13 @@
-/* TuxFS - going on without a window, while a vault is mounted.
+/* TuxFS - going on without a window, while a vault is mounted or there is an icon in the tray.
  * SPDX-License-Identifier: AGPL-3.0-or-later */
 #include "app.h"
 #include "front.h"
 
 #define NOTE "background"
 
-static bool hidden;
+static bool hidden, in_tray;
 static guint timer;
+static int lost;                    /* how often the icon was not there any more */
 static char *noted;                 /* the vaults the notification is about */
 
 bool background_is_on(void)
@@ -50,6 +51,16 @@ static bool busy(void)
 static gboolean check(gpointer data)
 {
     g_autofree char *names = NULL;
+    if (hidden && in_tray) {
+        /* A panel may just be starting anew. But without an icon, nobody could find the way
+         * back to the open vaults. */
+        lost = tray_is_there() ? 0 : lost + 1;
+        if (lost < 5)
+            return G_SOURCE_CONTINUE;
+        timer = 0;
+        app_show();
+        return G_SOURCE_REMOVE;
+    }
     /* What was still being worked on when the window was closed. */
     for (guint i = 0; hidden && i < g_list_model_get_n_items(vaults()); i++) {
         g_autoptr(TfVault) tv = g_list_model_get_item(vaults(), i);
@@ -70,18 +81,34 @@ static gboolean check(gpointer data)
     return G_SOURCE_REMOVE;
 }
 
+static void hide(bool tray)
+{
+    if (!hidden)
+        g_application_hold(g_application_get_default());
+    hidden = true;
+    in_tray = tray;
+    lost = 0;
+    front_hide();
+    if (!timer)
+        timer = g_timeout_add_seconds(2, check, NULL);
+}
+
 bool background_begin(bool quietly)
 {
     g_autofree char *names = NULL;
     if (!vaults_mounted(&names))
         return false;
-    if (!hidden)
-        g_application_hold(g_application_get_default());
-    hidden = true;
+    hide(false);
     show_note(names, quietly);
-    front_hide();
-    if (!timer)
-        timer = g_timeout_add_seconds(2, check, NULL);
+    return true;
+}
+
+bool background_to_tray(void)
+{
+    if (!tray_is_there())
+        return false;
+    forget_note();
+    hide(true);
     return true;
 }
 

@@ -405,6 +405,7 @@ static void tell_progress(void)
         return;
     told = percent;
     front_progress(percent);
+    tray_progress(percent);
     tell_dock(percent);
 }
 

@@ -5,6 +5,20 @@
 
 static GtkWindow *win;
 static GPtrArray *switches;         /* those of win, with their setting as data */
+static GtkDropDown *idle, *look;    /* others in win */
+static GtkLabel *look_note;
+
+static const int idle_choices[] = {0, 1, 2, 5, 10, 15, 30, 60, 120, 240};
+
+/* The number of the longest one that is not longer than what is set. */
+static guint idle_choice(void)
+{
+    guint found = 0;
+    for (guint i = 0; i < G_N_ELEMENTS(idle_choices); i++)
+        if (settings.idle_minutes >= idle_choices[i])
+            found = i;
+    return found;
+}
 
 /* Menus and buttons depend on some settings. */
 static void applied(void)
@@ -26,6 +40,11 @@ void prefs_refresh(void)
     for (guint i = 0; win && i < switches->len; i++) {
         const bool *setting = g_object_get_data(switches->pdata[i], "setting");
         gtk_switch_set_active(GTK_SWITCH(switches->pdata[i]), *setting);
+    }
+    if (win) {
+        gtk_drop_down_set_selected(idle, idle_choice());
+        gtk_drop_down_set_selected(look, (guint)settings.tray);
+        gtk_label_set_text(look_note, tray_about());
     }
 }
 
@@ -111,13 +130,12 @@ static GtkWidget *accent_chooser(void)
 
 /* ---- locking ---------------------------------------------------------------------- */
 
-static const int idle_choices[] = {0, 1, 2, 5, 10, 15, 30, 60, 120, 240};
-
 static void idle_chosen(GtkDropDown *d, GParamSpec *p, gpointer data)
 {
     guint i = gtk_drop_down_get_selected(d);
-    if (i < G_N_ELEMENTS(idle_choices))
-        settings.idle_minutes = idle_choices[i];
+    if (i == idle_choice() || i >= G_N_ELEMENTS(idle_choices))
+        return;
+    settings.idle_minutes = idle_choices[i];
     settings_save();
 }
 
@@ -127,11 +145,38 @@ static GtkWidget *idle_chooser(void)
         "Never", "1 minute", "2 minutes", "5 minutes", "10 minutes",
         "15 minutes", "30 minutes", "1 hour", "2 hours", "4 hours", NULL};
     GtkWidget *d = gtk_drop_down_new_from_strings(names);
-    for (guint i = 0; i < G_N_ELEMENTS(idle_choices); i++)
-        if (settings.idle_minutes >= idle_choices[i])
-            gtk_drop_down_set_selected(GTK_DROP_DOWN(d), i);
+    idle = GTK_DROP_DOWN(d);
+    gtk_drop_down_set_selected(idle, idle_choice());
     g_signal_connect(d, "notify::selected", G_CALLBACK(idle_chosen), NULL);
     return d;
+}
+
+/* ---- the icon in the system tray -------------------------------------------------------- */
+
+static void look_chosen(GtkDropDown *d, GParamSpec *p, gpointer closing)
+{
+    const int i = (int)gtk_drop_down_get_selected(d);
+    gtk_widget_set_sensitive(closing, i != TRAY_OFF);
+    if (i == settings.tray)
+        return;
+    settings.tray = i;
+    applied();
+}
+
+static void add_tray(GtkWidget *card)
+{
+    GtkWidget *d = gtk_drop_down_new_from_strings(tray_looks);
+    look = GTK_DROP_DOWN(d);
+    gtk_drop_down_set_selected(look, (guint)settings.tray);
+    GtkWidget *row = row_new("Icon in the system tray", tray_about(), d);
+    look_note = GTK_LABEL(gtk_widget_get_last_child(gtk_widget_get_first_child(row)));
+    gtk_box_append(GTK_BOX(card), row);
+    add_switch(card, "Closing the window only hides it",
+               "TuxFS stays in the tray then, and vaults stay open until you lock them or quit.",
+               &settings.close_to_tray);
+    GtkWidget *closing = gtk_widget_get_last_child(card);
+    gtk_widget_set_sensitive(closing, settings.tray != TRAY_OFF);
+    g_signal_connect(d, "notify::selected", G_CALLBACK(look_chosen), closing);
 }
 
 /* ---- where vaults are mounted --------------------------------------------------------- */
@@ -201,6 +246,11 @@ static GtkWidget *about(void)
     return card;
 }
 
+void front_prefs(void)
+{
+    prefs_show();
+}
+
 void prefs_show(void)
 {
     static const char *const themes[] = {"Like the desktop", "Light", "Dark",
@@ -264,6 +314,8 @@ void prefs_show(void)
                                "Opens and mounts the vaults whose menu says so. The "
                                "window only appears if one needs a password.", w));
     }
+
+    add_tray(section(page, "SYSTEM TRAY"));
 
     card = section(page, "WHAT MAY LEAVE THE APP");
     add_switch(card, "Mounting vaults as folders",

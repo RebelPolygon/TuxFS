@@ -189,6 +189,7 @@ void        main_window_end_fullscreen(void);
 void        main_window_toggle_fullscreen(void);
 bool        main_window_is_fullscreen(void);
 void        main_window_remember(void);
+void        main_window_hide(void);
 void        add_existing_show(void);
 void        add_file_show(void);
 void        prefs_show(void);

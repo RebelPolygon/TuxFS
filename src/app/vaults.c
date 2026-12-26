@@ -43,6 +43,7 @@ static void tf_vault_init(TfVault *tv)
 void tf_vault_changed(TfVault *tv)
 {
     g_signal_emit(tv, sig_changed, 0);
+    tray_refresh();
 }
 
 /* ---- the list ------------------------------------------------------------------ */

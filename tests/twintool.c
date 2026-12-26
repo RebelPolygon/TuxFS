@@ -72,8 +72,10 @@ static void setting(const char *key, const char *value)
     const struct { const char *name; int *number; bool *yes; } all[] = {
         {"allow_export", NULL, &settings.allow_export},
         {"ask_to_wipe", NULL, &settings.ask_to_wipe},
+        {"close_to_tray", NULL, &settings.close_to_tray},
         {"idle_minutes", &settings.idle_minutes, NULL},
         {"sort_key", &settings.sort_key, NULL},
+        {"tray", &settings.tray, NULL},
         {"volume", &settings.volume, NULL},
     };
     for (guint i = 0; i < G_N_ELEMENTS(all); i++) {
@@ -88,6 +90,7 @@ static void setting(const char *key, const char *value)
     if (value) {
         settings_save();
         settings_save_now();
+        settings_tell();
     }
 }
 
@@ -128,6 +131,10 @@ static gboolean told(GIOChannel *in, GIOCondition c, gpointer data)
         puts(vault_store(named(a)->vault, b, "important", 9) ? "failed" : "done");
     else if (g_str_equal(cmd, "import"))
         import(named(a), b);
+    else if (g_str_equal(cmd, "close"))
+        leave_window();
+    else if (g_str_equal(cmd, "hidden"))
+        puts(background_is_on() ? "yes" : "no");
     else if (g_str_equal(cmd, "place")) {
         g_autofree char *base = mount_base(), *place = mount_place(base, a);
         puts(place);
@@ -139,9 +146,11 @@ static gboolean told(GIOChannel *in, GIOCondition c, gpointer data)
     return G_SOURCE_CONTINUE;
 }
 
-/* Usage: twintool NAME, by which it is known to the others */
+/* Usage: twintool NAME [bus]. NAME: by which it is known to the others; bus: with an icon in the
+ * system tray, if the settings say so */
 int main(int argc, char **argv)
 {
+    g_autoptr(GApplication) app = NULL;
     g_autofree char *id = g_strconcat("org.tuxfs.", argv[1], NULL);
     app_prepare(id);
     g_autoptr(GIOChannel) in = g_io_channel_unix_new(0);
@@ -150,6 +159,11 @@ int main(int argc, char **argv)
     vaults_load();
     settings_watch();
     vaults_watch();
+    if (argc > 2) {
+        app = g_application_new(id, G_APPLICATION_NON_UNIQUE);
+        g_application_register(app, NULL, NULL);
+        tray_init();
+    }
     nofront_end = quit;
     g_io_add_watch(in, G_IO_IN | G_IO_HUP, told, NULL);
     over();

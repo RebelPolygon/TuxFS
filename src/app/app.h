@@ -27,6 +27,10 @@ typedef enum { THEME_SYSTEM, THEME_LIGHT, THEME_DARK, THEME_BLACK } ThemeMode;
 typedef enum { SORT_NAME, SORT_SIZE, SORT_DATE } SortKey;
 typedef enum { REPEAT_ALL, REPEAT_ONE, REPEAT_OFF } RepeatMode;
 
+/* How the icon in the system tray looks. PANEL: in one colour, that of the panel it is in. */
+typedef enum { TRAY_OFF, TRAY_COLOUR, TRAY_PANEL, TRAY_WHITE, TRAY_BLACK } TrayLook;
+extern const char *const tray_looks[];      /* for choosing one of them; NULL ends the list */
+
 typedef struct {
     int   theme, accent;            /* ThemeMode, index into accent_names */
     int   sort_key;                 /* SortKey */
@@ -43,6 +47,8 @@ typedef struct {
     bool  remove_traces;
     int   idle_minutes;             /* 0 = never */
     bool  lock_on_screen_lock, lock_on_suspend, keep_in_background;
+    int   tray;                     /* TrayLook */
+    bool  close_to_tray;            /* closing the window only hides it then */
     char *mount_dir;                /* "" = ~/Vaults */
     int   width, height;
     bool  maximized, sidebar;
@@ -388,8 +394,21 @@ void leave_window(void);                /* the window gets closed */
 /* If a mounted vault makes that useful, else false. Until it is back, the program ends when
  * nothing is mounted any more. quietly: nobody has closed the window. */
 bool background_begin(bool quietly);
+/* If there is an icon in the system tray, by which the user finds it again, else false. All
+ * stays as it is. */
+bool background_to_tray(void);
 void background_end(void);
 bool background_is_on(void);
+
+/* ======================================================================== */
+/* tray.c - an icon in the system tray                                       */
+/* ======================================================================== */
+
+void tray_init(void);
+void tray_refresh(void);            /* soon; whenever something has changed that it shows */
+void tray_progress(int percent);    /* of all that runs; -1: nothing does */
+const char *tray_about(void);       /* what the settings say about it */
+bool tray_is_there(void);           /* ours can be seen */
 
 /* ======================================================================== */
 /* traces.c - what other programs remember of a mounted vault                */

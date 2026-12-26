@@ -53,6 +53,8 @@ static const struct {
     F_RULE(lock_on_screen_lock, true),
     F_RULE(lock_on_suspend, true),
     F_RULE(keep_in_background, true),
+    {"tray", T_INT, offsetof(Settings, tray), TRAY_OFF, TRAY_OFF, TRAY_BLACK, true},
+    F_RULE(close_to_tray, false),
     {"mount_dir", T_STRING, offsetof(Settings, mount_dir), 0, 0, 0, true},
     F_INT(width, 1080, 400, 20000),
     F_INT(height, 700, 300, 20000),
@@ -277,6 +279,7 @@ void settings_tell(void)
         tf_vault_changed(tv);
     }
     front_settings_changed();
+    tray_refresh();
 }
 
 static guint pending;

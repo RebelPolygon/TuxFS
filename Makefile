@@ -21,7 +21,7 @@ GTK_OLD   := -DGDK_VERSION_MIN_REQUIRED=GDK_VERSION_4_10
 CORE_OBJ  := $(patsubst %.c,$(BUILD)/%.o,$(wildcard src/core/*.c))
 APP_OBJ   := $(patsubst %.c,$(BUILD)/%.o,$(wildcard src/app/*.c))
 
-ALL_CFLAGS = -std=gnu11 $(OPT) $(WARN) $(HARDEN) -Isrc -MMD -MP \
+ALL_CFLAGS = -std=gnu11 $(OPT) $(WARN) $(HARDEN) -Isrc -I$(BUILD) -MMD -MP \
              -DTUXFS_VERSION='"$(VERSION)"' -DTUXFS_APP_ID='"$(APP_ID)"' $(CFLAGS)
 
 GTK_OBJ   := $(patsubst %.c,$(BUILD)/%.o,$(wildcard src/gtk/*.c)) $(BUILD)/resources.o
@@ -82,6 +82,12 @@ $(BUILD)/resources.c: $(BUILD)/resources.xml data/style.css data/org.tuxfs.TuxFS
 
 $(BUILD)/resources.o: $(BUILD)/resources.c
 	$(CC) $(ALL_CFLAGS) $(shell $(PKG_CONFIG) --cflags gio-2.0) -c $< -o $@
+
+# The program's icon as a string in C, for the system tray.
+$(BUILD)/icon-svg.h: data/org.tuxfs.TuxFS.svg
+	@mkdir -p $(@D)
+	(printf '%s\n' '#define ICON_SVG \'; sed -e 's/"/\\"/g' -e 's/.*/"&\\n" \\/' $<; echo '""') > $@
+$(BUILD)/src/app/tray.o: $(BUILD)/icon-svg.h
 
 $(BUILD)/src/%.o: src/%.c
 	@mkdir -p $(@D)
@@ -189,7 +195,7 @@ $(BUILD)/$(APP_ID).Qt.metainfo.xml: data/$(APP_ID).metainfo.xml
 TYPES := gocryptfs cryfs
 
 .PHONY: check check-interop check-mount check-power check-crypto check-crypto-O0 check-tamper
-check: check-crypto check-crypto-O0 check-tamper check-twins $(foreach t,$(TYPES),check-repair-$t \
+check: check-crypto check-crypto-O0 check-tamper check-twins check-tray $(foreach t,$(TYPES),check-repair-$t \
        check-pack-$t check-packed-$t check-ops-$t check-fuzz-$t check-crash-$t \
        check-stress-$t check-faults-$t check-convert-$t check-drive-$t) check-fuzz-pack
 
@@ -205,6 +211,8 @@ check-tamper: tools
 	tests/tamper.sh
 check-twins: tools
 	python3 tests/twins.py $(BUILD)
+check-tray: tools
+	python3 tests/tray.py $(BUILD)
 check-fuzz-%: tools
 	tests/fuzz.sh $* 4 1500
 check-fuzz-pack: tools

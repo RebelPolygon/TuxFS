@@ -12,6 +12,8 @@ void (*nofront_end)(void);
 void front_start(GApplication *app) {}
 void front_show(void) {}
 void front_hide(void) { nofront_hidden++; }
+void front_token(const char *token) {}
+void front_prefs(void) {}
 bool front_has_dialogs(void) { return false; }
 bool front_has_focus(void) { return true; }
 void front_settings_changed(void) {}

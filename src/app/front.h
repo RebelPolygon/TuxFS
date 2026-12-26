@@ -17,8 +17,11 @@ G_BEGIN_DECLS
  * vaults are there already. */
 void front_start(GApplication *app);
 void front_show(void);              /* the window, in front of others */
-void front_hide(void);
-/* Whether a dialog is open, maybe without the window. */
+/* With this, the next front_show() may do so. Wayland does not allow it just like that. */
+void front_token(const char *token);
+void front_prefs(void);             /* shows the settings */
+void front_hide(void);              /* and what is open besides it, such as the settings */
+/* Whether a dialog waits for an answer, maybe without the window. */
 bool front_has_dialogs(void);
 bool front_has_focus(void);         /* the user is working in one of our windows */
 void front_end(void);               /* ends the program; asks nothing */
