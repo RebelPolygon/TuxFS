@@ -103,7 +103,8 @@ made with can go on using it. If you drop a vault among the files of an open one
 put it in there.
 
 Files get into a vault by dropping them on it, or with `Ctrl+I`. While something large is on its way, you can see the
-speed and the time that is left below the list of vaults.
+speed and the time that is left below the list of vaults. Once TuxFS says that it is done, everything has arrived on
+the drive, on a slow USB stick as well.
 
 The unencrypted originals stay where they are. If you want to get rid of them, switch on *Offer to wipe imported
 originals* in the settings: then TuxFS asks after each import, and overwrites and deletes exactly what it has imported.

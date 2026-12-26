@@ -4,7 +4,7 @@ tuxfs (1.2.0-1) unstable; urgency=medium
     other programs get single files instead of the whole vault, transfers
     show speed and time left, and TuxFS Qt has a new look.
 
- -- The TuxFS authors <RebelPolygon@users.noreply.github.com>  Sun, 27 Dec 2026 12:00:00 +0000
+ -- The TuxFS authors <RebelPolygon@users.noreply.github.com>  Sat, 26 Dec 2026 12:00:00 +0000
 
 tuxfs (1.1.2-1) unstable; urgency=low
 

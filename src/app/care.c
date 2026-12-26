@@ -76,7 +76,7 @@ static void make(TfVault *tv, int percent, bool quiet)
     m->percent = percent;
     m->quiet = quiet;
     if (!activity_run(tv, percent ? "Updating the repair data" : "Removing the repair data",
-                      quiet, make_work, make_done, m))
+                      quiet, m->path, make_work, make_done, m))
         make_free(m);
 }
 
@@ -311,7 +311,7 @@ static void look(TfVault *tv, int mode)
     l->mode = mode;
     l->percent = tv->repair;
     if (!activity_run(tv, mode ? "Repairing the vault" : "Looking for damage", false,
-                      look_work, look_done, l))
+                      mode ? l->path : NULL, look_work, look_done, l))
         look_free(l);
 }
 
@@ -347,6 +347,7 @@ void repair_check(TfVault *tv)
 typedef struct {
     TfVault *tv;
     char    *from, *to, *name;
+    char    *folder;                /* where the result goes */
     bool     unpack;
     int      repair;
     PackFound found;
@@ -358,6 +359,7 @@ static void move_free(Move *m)
     g_object_unref(m->tv);
     g_free(m->from);
     g_free(m->to);
+    g_free(m->folder);
     g_free(m->name);
     pack_found_clear(&m->found);
     g_clear_error(&m->error);
@@ -367,10 +369,19 @@ static void move_free(Move *m)
 static void move_work(const Progress *p, gpointer data)
 {
     Move *m = data;
-    if (m->unpack)
-        pack_extract(m->from, m->to, p, &m->found, &m->error);
-    else
+    if (!m->unpack) {
         pack_create(m->from, m->to, m->name, m->repair, NULL, NULL, p, &m->error);
+        return;
+    }
+    /* It may be a stick that is pulled out as soon as this is done. */
+    Drive *drive = drive_open(m->folder);
+    if (pack_extract(m->from, m->to, p, &m->found, &m->error)) {
+        const int r = drive_finish(drive);
+        if (r)
+            g_set_error(&m->error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                        "The files could not be written completely: %s", g_strerror(-r));
+    }
+    drive_close(drive);
 }
 
 static void show_result(int response, unsigned checked, gpointer data)
@@ -416,11 +427,12 @@ static void move_start(TfVault *tv, bool unpack, const char *to, int repair)
     m->tv = g_object_ref(tv);
     m->from = g_strdup(tv->path);
     m->to = g_strdup(to);
+    m->folder = g_path_get_dirname(to);
     m->name = g_strdup(tv->name);
     m->unpack = unpack;
     m->repair = repair;
     if (!activity_run(tv, unpack ? "Unpacking the vault" : "Packing the vault", false,
-                      move_work, move_done, m))
+                      m->folder, move_work, move_done, m))
         move_free(m);
 }
 

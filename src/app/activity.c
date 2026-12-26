@@ -455,8 +455,8 @@ static void start_wiping(GPtrArray *originals)
     a->op = op_start_wipe(originals, &cb);
 }
 
-bool activity_run(TfVault *tv, const char *what, bool optional, ActivityWork work,
-                  ActivityDone done, gpointer data)
+bool activity_run(TfVault *tv, const char *what, bool optional, const char *target,
+                  ActivityWork work, ActivityDone done, gpointer data)
 {
     g_autoptr(GError) e = NULL;
     if (tv && !vault_claim(tv, &e)) {
@@ -469,7 +469,7 @@ bool activity_run(TfVault *tv, const char *what, bool optional, ActivityWork wor
     a->optional = optional;
     a->done = done;
     a->data = data;
-    a->op = op_run(work, data, &cb);
+    a->op = op_run(work, data, target, &cb);
     return true;
 }
 

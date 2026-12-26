@@ -585,6 +585,7 @@ typedef struct {
     char          *notice;
     Progress       progress;
     guint64        bytes_done, bytes_total;
+    Drive         *drive;           /* only while its file is written */
     char          *password;        /* locked memory */
     VaultKey       key;
     bool           save_key, locked, unfinished;
@@ -613,6 +614,7 @@ static bool job_advance(gpointer data, guint64 bytes)
     Job *j = data;
     j->bytes_done += bytes;
     g_atomic_int_set(&j->tv->step_done, (gint)(j->bytes_done >> 16));
+    drive_wrote(j->drive, bytes);
     return true;
 }
 
@@ -887,7 +889,11 @@ static void pack_run(gpointer data)
 {
     Job *j = data;
     GError *e = NULL;
-    if (packed_finish(j->path, j->id, j->name, j->repair, &j->progress, &j->notice, &e))
+    j->drive = drive_open(j->path);
+    const bool ok =
+        packed_finish(j->path, j->id, j->name, j->repair, &j->progress, &j->notice, &e);
+    drive_close(g_steal_pointer(&j->drive));
+    if (ok)
         return;
     if (!j->error)
         g_set_error(&j->error, G_IO_ERROR, G_IO_ERROR_FAILED,

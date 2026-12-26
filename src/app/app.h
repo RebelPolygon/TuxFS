@@ -10,6 +10,7 @@
 #include <gio/gio.h>
 #include <stdbool.h>
 
+#include "core/drive.h"
 #include "core/mount.h"
 #include "core/ops.h"
 #include "core/pack.h"
@@ -446,12 +447,13 @@ void activity_stop(ActivityView *a);    /* does not wait */
 void activity_start(OpKind kind, TfVault *from, char *const *paths, TfVault *to,
                     const char *dest, const char *what);
 /* Any other work. It runs in a thread; done comes afterwards in any case, and is
- * the one to free data. optional: it may be ended by activity_yield(). false: it did not
- * begin, as another TuxFS has the vault, which was said; done does not come then. */
+ * the one to free data. optional: it may be ended by activity_yield(). target: see op_run().
+ * false: it did not begin, as another TuxFS has the vault, which was said; done does not come
+ * then. */
 typedef void (*ActivityWork)(const Progress *p, gpointer data);
 typedef void (*ActivityDone)(bool cancelled, gpointer data);
-bool activity_run(TfVault *tv, const char *what, bool optional, ActivityWork work,
-                  ActivityDone done, gpointer data);
+bool activity_run(TfVault *tv, const char *what, bool optional, const char *target,
+                  ActivityWork work, ActivityDone done, gpointer data);
 bool activity_running(TfVault *tv); /* NULL: any */
 /* Whether one waits for the answer to a question. */
 bool activity_waits(TfVault *tv);

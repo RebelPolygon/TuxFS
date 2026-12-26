@@ -393,12 +393,10 @@ FileView::Name FileView::layOut(const TfFile *f) const
     return n;
 }
 
-/* The second line. In the list, the size has a column of its own. */
+/* The second line: size or number of items, and in the list where something was found. */
 QString FileView::below(const TfFile *f) const
 {
-    if (grid || f->kind == FILE_FOLDER)
-        return take(tf_file_details(f, !grid));
-    return QString::fromUtf8(f->place);
+    return take(tf_file_details(f, !grid));
 }
 
 QRect FileView::inside(int row) const

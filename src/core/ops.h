@@ -60,14 +60,16 @@ GPtrArray *op_take_originals(Op *op);
 Op  *op_start_wipe(GPtrArray *originals, const OpCallbacks *cb);
 /* Paths of what was wiped, for forgetting them elsewhere too. After finished. */
 char **op_wiped(const Op *op);
-/* Runs something else with progress and a way to stop it. */
+/* Runs something else with progress and a way to stop it. target: a file or folder on the
+ * drive that it writes to, NULL if that is not much. */
 Op  *op_run(void (*work)(const Progress *p, gpointer data), gpointer data,
-            const OpCallbacks *cb);
+            const char *target, const OpCallbacks *cb);
 void op_cancel(Op *op);
 void op_progress(Op *op, OpProgress *out);
 
 /* After finished was called. */
 OpKind      op_kind(const Op *op);
+/* Not if op_cancel() came too late to change anything. */
 bool        op_cancelled(const Op *op);
 /* Messages like "photos/a.jpg: No space left on device" */
 GPtrArray  *op_errors(const Op *op);

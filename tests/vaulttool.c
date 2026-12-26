@@ -707,11 +707,17 @@ static int op_end(Op *op)
 {
     OpProgress p;
     bool done;
+    const gint64 begun = g_get_monotonic_time();
+    double full = -1;
     do {
         done = g_atomic_int_get(&op_done);
         op_progress(op, &p);
         g_free(p.current);
+        if (full < 0 && p.bytes_total && p.bytes_done >= p.bytes_total)
+            full = (double)(g_get_monotonic_time() - begun) / 1e6;
         if (g_getenv("CANCEL_AT") && p.bytes_done > (guint64)atoll(g_getenv("CANCEL_AT")))
+            op_cancel(op);
+        if (g_getenv("CANCEL_LATE") && !p.counting && p.items_done == p.items_total)
             op_cancel(op);
         g_usleep(500);
     } while (!done);
@@ -719,6 +725,8 @@ static int op_end(Op *op)
         printf("error: %s\n", (char *)op_errors(op)->pdata[i]);
     printf("%u of %u items, %llu of %llu bytes%s, first at %s\n", op_items_done(op), p.items_total, (unsigned long long)p.bytes_done,
            (unsigned long long)p.bytes_total, op_cancelled(op) ? ", cancelled" : "", op_first_result(op) ? op_first_result(op) : "-");
+    if (g_getenv("WATCH"))
+        printf("100 %% after %.1f s, finished after %.1f s\n", full, (double)(g_get_monotonic_time() - begun) / 1e6);
     g_auto(GStrv) wiped = op_wiped(op);
     for (int i = 0; wiped[i]; i++)
         printf("wiped: %s\n", wiped[i]);

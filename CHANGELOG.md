@@ -30,6 +30,8 @@
 
 - Closing the window locks all vaults without showing their pages for unlocking for a moment.
 - Going back from a picture or another file shows the folder at once, without an empty moment.
+- On a slow drive such as a USB stick, the progress was far ahead of what had really arrived there, and an export
+  counted as done before it was. Now both are right.
 - AppImage and portable version: on KDE Plasma with Wayland, the windows have the icon of TuxFS.
 - TuxFS Qt: in dark colours, example texts could hardly be read, and check boxes and fields had no visible edges.
 - TuxFS Qt: on Plasma 6, a double click on a folder could also open the file that then was below the pointer.

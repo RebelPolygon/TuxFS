@@ -11,8 +11,10 @@
 #include <unistd.h>
 
 #include "crypto.h"
+#include "drive.h"
 
 #define CHUNK           (1 << 20)
+#define ITEM            (16 << 10)      /* what the smallest file takes on the drive, roughly */
 #define MOVE_BATCH      (G_GUINT64_CONSTANT(256) << 20)
 #define WIPE_PASSES     2       /* as DroidFS */
 #define MAX_ERRORS      200
@@ -51,6 +53,8 @@ struct Op {
     char       *first_result;
     void      (*work)(const Progress *p, gpointer data);
     gpointer    work_data;
+    Drive      *drive;          /* where it writes to, or NULL */
+    bool        cut_short;      /* something is missing because it was cancelled */
     GMutex      lock;           /* protects the rest */
     OpProgress  progress;
 };
@@ -145,6 +149,7 @@ static void advance(Op *op, guint items, guint64 bytes)
     op->progress.items_done += items;
     op->progress.bytes_done += bytes;
     g_mutex_unlock(&op->lock);
+    drive_wrote(op->drive, bytes + items * ITEM);
 }
 
 /* ---- one interface to vaults and to the computer's own files ------------- */
@@ -809,10 +814,15 @@ static gpointer run(gpointer data)
         else
             check_tree(op, p, &st);
     }
-    if (op->to && op->kind <= OP_MOVE) {
-        int r = vault_sync(op->to);
+    /* Whoever cancels it from now on comes too late. What was to be moved, however, may still
+     * be in both places. */
+    op->cut_short = stopped(op) && (op->kind == OP_MOVE ||
+                                    op->progress.items_done < op->progress.items_total);
+    if (op->kind <= OP_MOVE) {
+        int r = op->to ? vault_sync(op->to) : drive_finish(op->drive);
         if (r)
-            failed(op, "The vault could not be written completely", r);
+            failed(op, op->to ? "The vault could not be written completely"
+                              : "The files could not be written completely", r);
     }
     wipe(op->buf, CHUNK);
     g_free(op->buf);
@@ -841,6 +851,7 @@ static gpointer run_other(gpointer data)
     Op *op = data;
     const Progress p = {other_total, other_advance, op};
     op->work(&p, op->work_data);
+    op->cut_short = stopped(op);
     if (op->cb.finished)
         op->cb.finished(op, op->cb.data);
     return NULL;
@@ -859,9 +870,10 @@ static Op *op_new(OpKind kind, const OpCallbacks *cb)
 }
 
 Op *op_run(void (*work)(const Progress *p, gpointer data), gpointer data,
-           const OpCallbacks *cb)
+           const char *target, const OpCallbacks *cb)
 {
     Op *op = op_new(OP_OTHER, cb);
+    op->drive = drive_open(target);
     op->work = work;
     op->work_data = data;
     op->thread = g_thread_new("work", run_other, op);
@@ -886,6 +898,8 @@ Op *op_start(OpKind kind, Vault *from, char *const *paths, Vault *to,
     op->to = to ? vault_ref(to) : NULL;
     op->paths = g_strdupv((char **)paths);
     op->dest = g_strdup(dest_dir);
+    if (kind == OP_COPY || (kind == OP_MOVE && from != to))
+        op->drive = drive_open(to ? vault_dir(to) : dest_dir);
     op->thread = g_thread_new("files", run, op);
     return op;
 }
@@ -931,7 +945,7 @@ void op_progress(Op *op, OpProgress *out)
 }
 
 OpKind      op_kind(const Op *op) { return op->kind; }
-bool        op_cancelled(const Op *op) { return g_atomic_int_get(&op->cancelled); }
+bool        op_cancelled(const Op *op) { return op->cut_short; }
 GPtrArray  *op_errors(const Op *op) { return op->errors; }
 guint       op_items_done(const Op *op) { return op->progress.items_done; }
 const char *op_first_result(const Op *op) { return op->first_result; }
@@ -951,6 +965,7 @@ void op_free(Op *op)
     g_ptr_array_unref(op->errors);
     if (op->originals)
         g_ptr_array_unref(op->originals);
+    drive_close(op->drive);
     g_free(op->avoid);
     g_free(op->progress.current);
     g_mutex_clear(&op->lock);

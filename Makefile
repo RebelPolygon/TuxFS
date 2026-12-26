@@ -104,6 +104,10 @@ $(BUILD)/packedtool $(BUILD)/converttool $(BUILD)/twintool: $(BUILD)/%: $(BUILD)
 	$(CC) $(OPT) $(CFLAGS) $(HARDEN_LD) $(LDFLAGS) $^ -o $@ \
 	    $(shell $(PKG_CONFIG) --libs $(CORE_PKGS)) -lm -ldl -lpthread
 
+$(BUILD)/slowdrive.so: tests/slowdrive.c
+	@mkdir -p $(@D)
+	$(CC) -O2 -Wall -Wextra -shared -fPIC $< -o $@ -ldl -lpthread
+
 tools: $(BUILD)/packedtool $(BUILD)/converttool $(BUILD)/twintool $(BUILD)/vaulttool $(BUILD)/test-crypto $(BUILD)/test-rs
 
 clean:
@@ -187,7 +191,7 @@ TYPES := gocryptfs cryfs
 .PHONY: check check-interop check-mount check-power check-crypto check-crypto-O0 check-tamper
 check: check-crypto check-crypto-O0 check-tamper check-twins $(foreach t,$(TYPES),check-repair-$t \
        check-pack-$t check-packed-$t check-ops-$t check-fuzz-$t check-crash-$t \
-       check-stress-$t check-faults-$t check-convert-$t) check-fuzz-pack
+       check-stress-$t check-faults-$t check-convert-$t check-drive-$t) check-fuzz-pack
 
 check-crypto: tools
 	$(BUILD)/test-crypto && $(BUILD)/test-rs && TUXFS_PLAIN_RS=1 $(BUILD)/test-rs
@@ -221,6 +225,8 @@ check-faults-%: tools
 	tests/faults.sh $*
 check-convert-%: tools
 	tests/convert.sh $*
+check-drive-%: tools $(BUILD)/slowdrive.so
+	tests/drive.sh $*
 check-power: tools
 	tests/power.sh gocryptfs && tests/power.sh cryfs
 check-interop: tools

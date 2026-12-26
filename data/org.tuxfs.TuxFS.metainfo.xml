@@ -42,7 +42,7 @@
   <supports><control>pointing</control><control>keyboard</control><control>touch</control></supports>
   <requires><display_length compare="ge">360</display_length></requires>
   <releases>
-    <release version="1.2.0" date="2026-12-27">
+    <release version="1.2.0" date="2026-12-26">
       <description>
         <ul>
           <li>The GTK and the Qt version can be open at the same time</li>
