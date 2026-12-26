@@ -42,6 +42,15 @@
   <supports><control>pointing</control><control>keyboard</control><control>touch</control></supports>
   <requires><display_length compare="ge">360</display_length></requires>
   <releases>
+    <release version="1.3.2" date="2026-12-26">
+      <description>
+        <ul>
+          <li>The icon in the system tray is there from the start, in the colour of the panel</li>
+          <li>Closing the window minimizes it to the tray more reliably, if you switch that on</li>
+          <li>The messages of the Qt version can be seen well with dark colours, too</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.3.1" date="2026-12-26">
       <description>
         <ul>

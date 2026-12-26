@@ -5,7 +5,7 @@
 # checksum.)
 pkgbase=tuxfs
 pkgname=(tuxfs tuxfs-qt)
-pkgver=1.3.1
+pkgver=1.3.2
 pkgrel=1
 arch=(x86_64 aarch64 riscv64)
 url='https://github.com/RebelPolygon/TuxFS'

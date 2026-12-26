@@ -1,5 +1,21 @@
 # Changes
 
+## 1.3.2
+
+**Changed**
+
+- The icon in the system tray is there from the start, in one colour that follows the panel. *Settings → System tray*
+  has others, or none. If you have already chosen one, it stays.
+- The switch for closing is now called *Closing the window minimizes it to the tray*. It also brings the icon, if you
+  have none. Before, it could not be switched on without the icon, which was easy to miss.
+- GTK version: the menu at the top right also leads to the settings and the keyboard shortcuts.
+
+**Fixed**
+
+- With that switch, closing the window ended TuxFS and locked the vaults if the panel had not shown the icon yet.
+- Qt version: short messages, such as the one about a wrong path, could hardly be seen with dark colours.
+- Qt version: a path that is not there stays in the location bar, so that you can correct it.
+
 ## 1.3.1
 
 **Changed**
