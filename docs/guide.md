@@ -138,8 +138,8 @@ still open.
 
 Quitting unmounts and locks everything, and asks before that. If other programs still work with files of a vault, TuxFS
 names them, and goes on by itself when the files are closed there. Should TuxFS be ended by force, the folder is
-unmounted right away, or at the latest when TuxFS starts the next time. The vault is locked then, and what was stored in
-it is still there.
+unmounted right away, or at the latest when TuxFS starts the next time. The vault is locked then, and can be unlocked as
+usual. As with any disk, what was written in the last moments may be missing: with CryFS, that is about a second.
 
 Other programs may leave traces of what they open: preview pictures in `~/.cache/thumbnails` and names in the list of
 recently used files. TuxFS removes both for its mounted folders when a vault is locked, but it cannot know about

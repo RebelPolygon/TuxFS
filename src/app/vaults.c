@@ -1042,6 +1042,17 @@ void mounts_recover(void)
 {
     g_autofree char *base = mount_base();
     mount_clean_up(base);
+    /* Only the folder may be left, too. rmdir() takes away none with something in it, and
+     * none where something is mounted. */
+    for (guint i = 0; !*settings.mount_dir && i < g_list_model_get_n_items(vaults()); i++) {
+        g_autoptr(TfVault) tv = g_list_model_get_item(vaults(), i);
+        g_autofree char *plain = g_strdelimit(g_strdup(tv->name), "/", '-');
+        g_autofree char *folder = g_build_filename(base, plain, NULL);
+        if (!tv->mount_point || !*tv->mount_point)
+            g_rmdir(folder);
+    }
+    if (!*settings.mount_dir)
+        g_rmdir(base);
 }
 
 /* An empty mounted vault looks like an empty folder, but is not. */
