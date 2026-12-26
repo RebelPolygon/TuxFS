@@ -11,10 +11,10 @@
 </p>
 
 > [!IMPORTANT]
-> **TuxFS is a personal experiment that I am sharing publicly. Please treat it as one.** Both vault formats were
-> implemented anew, with the help of an AI, and nobody else has reviewed the code yet. It is tested heavily against the
-> official programs, but keep a backup of what matters to you. You are not tied to it: `gocryptfs` and `cryfs` open the
-> same vaults.
+> **TuxFS began as a personal experiment, and it still is one.** I'm sharing it because others might find it useful, not
+> because it's a finished, audited product. Both vault formats were written from scratch with the help of an AI, and no
+> one has independently reviewed the code. It's tested heavily against the official programs, but keep backups of
+> anything you can't afford to lose. You're never locked in, though: `gocryptfs` and `cryfs` open the same vaults.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/files-dark.png">
