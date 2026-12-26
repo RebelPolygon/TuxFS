@@ -9,6 +9,11 @@ static GtkDropDown *idle, *look;    /* others in win */
 static GtkLabel *look_note;
 static GtkWidget *closing;          /* the row with the switch for closing */
 
+static bool can_stay(void)
+{
+    return settings.tray && tray_has_place();
+}
+
 static const int idle_choices[] = {0, 1, 2, 5, 10, 15, 30, 60, 120, 240};
 
 /* The number of the longest one that is not longer than what is set. */
@@ -33,8 +38,6 @@ static void switched(GtkSwitch *s, GParamSpec *p, gpointer data)
     if (*(bool *)data == gtk_switch_get_active(s))
         return;
     *(bool *)data = gtk_switch_get_active(s);
-    if (data == &settings.close_to_tray && settings.close_to_tray && !settings.tray)
-        settings.tray = TRAY_PANEL;     /* one does not go without the other */
     applied();
 }
 
@@ -48,7 +51,7 @@ void prefs_refresh(void)
         gtk_drop_down_set_selected(idle, idle_choice());
         gtk_drop_down_set_selected(look, (guint)settings.tray);
         gtk_label_set_text(look_note, tray_about());
-        gtk_widget_set_sensitive(closing, tray_has_place());
+        gtk_widget_set_sensitive(closing, can_stay());
     }
 }
 
@@ -163,7 +166,6 @@ static void look_chosen(GtkDropDown *d, GParamSpec *p, gpointer data)
     if (i == settings.tray)
         return;
     settings.tray = i;
-    settings.close_to_tray = settings.close_to_tray && i != TRAY_OFF;
     applied();
 }
 
@@ -177,10 +179,10 @@ static void add_tray(GtkWidget *card)
     look_note = GTK_LABEL(gtk_widget_get_last_child(gtk_widget_get_first_child(row)));
     gtk_box_append(GTK_BOX(card), row);
     add_switch(card, "Closing the window minimizes it to the tray",
-               "Vaults then stay open until you lock them or quit. Otherwise, closing locks "
-               "them all.", &settings.close_to_tray);
+               "While a vault is unlocked. When all are locked, closing ends TuxFS.",
+               &settings.stay_in_tray);
     closing = gtk_widget_get_last_child(card);
-    gtk_widget_set_sensitive(closing, tray_has_place());
+    gtk_widget_set_sensitive(closing, can_stay());
     g_signal_connect(d, "notify::selected", G_CALLBACK(look_chosen), NULL);
 }
 
@@ -307,8 +309,8 @@ void prefs_show(void)
     add_switch(card, "Lock before the computer sleeps", NULL,
                &settings.lock_on_suspend);
     add_switch(card, "Keep running for mounted vaults",
-               "Closing the window then leaves them usable. Otherwise it locks "
-               "every vault.", &settings.stay_for_mounted);
+               "For closing the window without a system tray. Otherwise it asks whether to "
+               "lock them and quit.", &settings.stay_for_mounted);
 
     if (autostart_possible()) {
         w = gtk_switch_new();

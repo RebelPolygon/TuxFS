@@ -51,6 +51,11 @@ static void act_quit(GSimpleAction *a, GVariant *p, gpointer app)
     leave_all(LEAVE_QUIT);
 }
 
+static void act_lock_and_quit(GSimpleAction *a, GVariant *p, gpointer app)
+{
+    leave_at_once();
+}
+
 /* ---- the vaults that open at the start ------------------------------------------------ */
 
 static void start_unlocked(TfVault *tv, GError *error, gpointer data)
@@ -106,7 +111,8 @@ static void startup(GApplication *app, gpointer data)
         {"show", act_show, NULL, NULL, NULL, {0}},
         {"lock-all", act_lock_all, NULL, NULL, NULL, {0}},
         {"hand-over", act_hand_over, "ay", NULL, NULL, {0}},
-        {"quit", act_quit, NULL, NULL, NULL, {0}}};
+        {"quit", act_quit, NULL, NULL, NULL, {0}},
+        {"lock-and-quit", act_lock_and_quit, NULL, NULL, NULL, {0}}};
     settings_load();
     vaults_load();
     settings_watch();
@@ -115,6 +121,7 @@ static void startup(GApplication *app, gpointer data)
     tray_init();
     g_action_map_add_action_entries(G_ACTION_MAP(app), actions, G_N_ELEMENTS(actions), app);
     front_start(app);
+    mounts_recover();
     unlock_at_start();
     vaults_recover();
     autostart_refresh();

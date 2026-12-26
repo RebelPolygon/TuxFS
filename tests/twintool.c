@@ -72,7 +72,7 @@ static void setting(const char *key, const char *value)
     const struct { const char *name; int *number; bool *yes; } all[] = {
         {"allow_export", NULL, &settings.allow_export},
         {"ask_to_wipe", NULL, &settings.ask_to_wipe},
-        {"close_to_tray", NULL, &settings.close_to_tray},
+        {"stay_in_tray", NULL, &settings.stay_in_tray},
         {"idle_minutes", &settings.idle_minutes, NULL},
         {"sort_key", &settings.sort_key, NULL},
         {"stay_for_mounted", NULL, &settings.stay_for_mounted},
@@ -141,6 +141,8 @@ static gboolean told(GIOChannel *in, GIOCondition c, gpointer data)
     else if (g_str_equal(cmd, "place")) {
         g_autofree char *base = mount_base(), *place = mount_place(base, a);
         puts(place);
+    } else if (g_str_equal(cmd, "ask-to-quit")) {
+        leave_all(LEAVE_QUIT);
     } else if (g_str_equal(cmd, "quit")) {
         leave_all(LEAVE_QUIT);
         return G_SOURCE_CONTINUE;
@@ -160,6 +162,7 @@ int main(int argc, char **argv)
     loop = g_main_loop_new(NULL, FALSE);
     settings_load();
     vaults_load();
+    mounts_recover();
     settings_watch();
     vaults_watch();
     if (argc > 2) {

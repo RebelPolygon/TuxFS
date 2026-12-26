@@ -1038,6 +1038,12 @@ char *mount_base(void)
                                : g_build_filename(g_get_home_dir(), "Vaults", NULL);
 }
 
+void mounts_recover(void)
+{
+    g_autofree char *base = mount_base();
+    mount_clean_up(base);
+}
+
 /* An empty mounted vault looks like an empty folder, but is not. */
 char *mount_place(const char *base, const char *name)
 {

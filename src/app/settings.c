@@ -54,7 +54,7 @@ static const struct {
     F_RULE(lock_on_suspend, true),
     F_RULE(stay_for_mounted, false),
     {"tray", T_INT, offsetof(Settings, tray), TRAY_PANEL, TRAY_OFF, TRAY_BLACK, true},
-    F_RULE(close_to_tray, false),
+    F_RULE(stay_in_tray, true),
     {"mount_dir", T_STRING, offsetof(Settings, mount_dir), 0, 0, 0, true},
     F_INT(width, 1080, 400, 20000),
     F_INT(height, 700, 300, 20000),
@@ -277,8 +277,6 @@ void settings_load(void)
         read_field(kf, &settings, i);
         copy_field(&known, &settings, i);
     }
-    if (!settings.tray)             /* 1.3.1 could still store the one without the other */
-        settings.close_to_tray = false;
 }
 
 /* Menus, buttons and notes depend on the rules. */

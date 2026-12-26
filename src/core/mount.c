@@ -1112,6 +1112,18 @@ const char *mount_unavailable(void)
 }
 
 /* Somebody may have detached the folder while programs still have files open. */
+/* The folder that a line of mountinfo is about, if it is one of FUSE, else NULL. The line has
+ * id, parent, device, root, folder, options, others that may be missing, "-", type, source...
+ * by: how the source has to begin. */
+static char *fuse_folder(const char *line, const char *by)
+{
+    const char *type = strstr(line, " - fuse."), *source = type ? strchr(type + 3, ' ') : NULL;
+    if (!source || !g_str_has_prefix(source + 1, by))
+        return NULL;
+    g_auto(GStrv) f = g_strsplit(line, " ", 6);
+    return g_strv_length(f) > 5 ? g_strcompress(f[4]) : NULL;
+}
+
 static bool is_mounted(const char *folder)
 {
     g_autofree char *all = NULL;
@@ -1119,13 +1131,19 @@ static bool is_mounted(const char *folder)
         return true;
     g_auto(GStrv) lines = g_strsplit(all, "\n", -1);
     for (int i = 0; lines[i]; i++) {
-        /* id, parent, device, root, folder, ... */
-        g_auto(GStrv) f = g_strsplit(lines[i], " ", 6);
-        g_autofree char *where = g_strv_length(f) > 5 ? g_strcompress(f[4]) : NULL;
-        if (where && g_str_equal(where, folder) && strstr(f[5], " - fuse."))
+        g_autofree char *where = fuse_folder(lines[i], "");
+        if (!g_strcmp0(where, folder))
             return true;
     }
     return false;
+}
+
+/* Whether the program behind it is gone. stat() would not do: for a moment, the kernel still
+ * remembers what that program has said. */
+static bool is_dead(const char *folder)
+{
+    struct statvfs st;
+    return statvfs(folder, &st) && errno == ENOTCONN;
 }
 
 static bool unmount(const char *folder, bool lazy, GError **error)
@@ -1196,22 +1214,23 @@ static int open_fuse(const char *folder, const char *options, GError **error)
 }
 
 /* Detaches the folder should this process die: a dead mount would make every
- * program that looks at it stumble. The shell waits for its input to end. */
-static GSubprocess *start_watcher(const char *folder)
+ * program that looks at it stumble. The shell waits for its input to end. made: it is to be
+ * removed as well, see remove_folder(). */
+static GSubprocess *start_watcher(const char *folder, bool made)
 {
-    g_autofree char *script =
-        g_strdup_printf("read -r _; exec %s -u -z -- \"$1\"", helper());
+    g_autofree char *script = g_strdup_printf(
+        "read -r _; %s -u -z -- \"$1\"; [ \"$2\" ] && rmdir -- \"$1\" && "
+        "case ${1%%/*} in */Vaults) rmdir -- \"${1%%/*}\";; esac", helper());
     return g_subprocess_new(G_SUBPROCESS_FLAGS_STDIN_PIPE |
                                 G_SUBPROCESS_FLAGS_STDOUT_SILENCE |
                                 G_SUBPROCESS_FLAGS_STDERR_SILENCE,
-                            NULL, "sh", "-c", script, "sh", folder, NULL);
+                            NULL, "sh", "-c", script, "sh", folder, made ? "made" : "", NULL);
 }
 
 static bool prepare_folder(const char *folder, bool *made, GError **error)
 {
-    struct stat st;
     /* Left over from a crash? */
-    if (stat(folder, &st) && errno == ENOTCONN)
+    if (is_dead(folder))
         unmount(folder, true, NULL);
     *made = !g_mkdir(folder, 0700);
     if (!*made && errno == ENOENT) {
@@ -1245,6 +1264,24 @@ static void remove_folder(const char *folder)
         g_autofree char *parent = g_path_get_dirname(folder);
         if (g_str_has_suffix(parent, "/Vaults"))
             rmdir(parent);
+    }
+}
+
+/* The watcher does this, unless it was killed as well. Another TuxFS that is still running
+ * answers for its folders, so these are left alone. */
+void mount_clean_up(const char *base)
+{
+    g_autofree char *all = NULL, *real = realpath(base, NULL);
+    if (!g_file_get_contents("/proc/self/mountinfo", &all, NULL, NULL))
+        return;
+    g_auto(GStrv) lines = g_strsplit(all, "\n", -1);
+    for (int i = 0; lines[i]; i++) {
+        g_autofree char *where = fuse_folder(lines[i], "TuxFS-");
+        if (!where || !is_dead(where) || !unmount(where, true, NULL))
+            continue;
+        g_autofree char *parent = g_path_get_dirname(where);
+        if (!g_strcmp0(parent, real))
+            remove_folder(where);
     }
 }
 
@@ -1327,7 +1364,7 @@ Mount *mount_files(Vault *v, const char *dir, char *const *names, const char *fo
     m->next_id = FUSE_ROOT_ID + 1;
     for (int i = 0; i < THREADS; i++)
         m->threads[i] = g_thread_new("mount", serve, m);
-    m->watcher = start_watcher(folder);
+    m->watcher = start_watcher(folder, made);
     return m;
 }
 
@@ -1419,10 +1456,9 @@ bool mount_free(Mount *m, bool force, GError **error)
 
 bool mount_in_way(const char *folder)
 {
-    struct stat st;
     /* What a crash has left behind is cleaned up when the folder is used, see
      * prepare_folder(). */
-    return is_mounted(folder) && !(stat(folder, &st) && errno == ENOTCONN);
+    return is_mounted(folder) && !is_dead(folder);
 }
 
 char **mount_users(Mount *m)

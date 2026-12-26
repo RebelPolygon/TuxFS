@@ -116,7 +116,7 @@ static void log_out(QSessionManager &session)
     session.cancel();
     QTimer::singleShot(0, [] {
         app_show();
-        leave_all(LEAVE_QUIT);
+        leave_at_once();            /* it asks about what would be lost */
     });
 }
 

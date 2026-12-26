@@ -33,6 +33,8 @@ MountUse mount_use(Mount *m);
 /* Whether something is mounted there already, by whomever. Not if it is only left from a
  * crash. */
 bool   mount_in_way(const char *folder);
+/* Detaches what is only left from a crash of TuxFS, and removes those folders in base. */
+void   mount_clean_up(const char *base);
 const char *mount_folder(const Mount *m);
 /* Where a path in it leads to in the vault, or NULL if it is not in there, or not all of it
  * can be seen there. */

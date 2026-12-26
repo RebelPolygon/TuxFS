@@ -48,7 +48,7 @@ typedef struct {
     int   idle_minutes;             /* 0 = never */
     bool  lock_on_screen_lock, lock_on_suspend, stay_for_mounted;
     int   tray;                     /* TrayLook */
-    bool  close_to_tray;            /* closing the window only hides it then */
+    bool  stay_in_tray;             /* when the window is closed while a vault is open */
     char *mount_dir;                /* "" = ~/Vaults */
     int   width, height;
     bool  maximized, sidebar;
@@ -191,6 +191,8 @@ void tf_vault_unmount(TfVault *tv, bool force, VaultFunc func, gpointer data);
 void vaults_lock_all_now(void);
 /* Writes what a crash kept from getting into the files of packed vaults. */
 void vaults_recover(void);
+/* Takes away the folders of mounted vaults whose TuxFS was killed. */
+void mounts_recover(void);
 /* The folder with the encrypted files, for a packed vault that is unlocked its
  * working copy. */
 char *tf_vault_dir(TfVault *tv);
@@ -387,7 +389,8 @@ void leave(TfVault *const *tvs, guint n, LeaveThen then);
 void leave_then(TfVault *tv, void (*after)(TfVault *tv));
 
 /* The usual ways to do so: */
-void leave_all(LeaveThen then);         /* all that are open */
+void leave_all(LeaveThen then);         /* all that are open; asks before it quits */
+void leave_at_once(void);               /* quits; the user has agreed to that already */
 void leave_window(void);                /* the window gets closed */
 
 /* ======================================================================== */

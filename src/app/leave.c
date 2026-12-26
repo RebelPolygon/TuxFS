@@ -32,6 +32,7 @@ typedef struct {
     bool       asking, stays;       /* a dialog is open; something is kept open */
     bool       stop, stopped;       /* when quitting: end all operations */
     bool       just_locked;         /* one more */
+    bool       warned;              /* when quitting: the user knows that vaults are open */
     guint      timer, users_timer;
 } Leave;
 
@@ -192,7 +193,7 @@ static void answered(int response, unsigned checked, gpointer data)
 static void quit_answered(int response, unsigned checked, gpointer data)
 {
     current->asking = false;
-    current->stop = response == 1;
+    current->warned = true;
     if (response == 1)
         go_on();
     else
@@ -215,6 +216,37 @@ static gboolean still_used(gpointer data)
     return G_SOURCE_CONTINUE;
 }
 
+/* Nothing would be lost, but the user may not know that they are open. */
+static bool ask_to_quit(void)
+{
+    g_autoptr(GString) open = g_string_new(NULL), mounted = g_string_new(NULL);
+    int n = 0, n_mounted = 0;
+    for (guint i = 0; i < current->all->len; i++) {
+        TfVault *tv = ((Leaver *)current->all->pdata[i])->tv;
+        if (!tv->vault)
+            continue;
+        g_string_append_printf(open, "%s“%s”", n++ ? ", " : "", tv->name);
+        if (tv->mount)
+            g_string_append_printf(mounted, "%s“%s”", n_mounted++ ? ", " : "", tv->name);
+    }
+    if (!n)
+        return false;
+    g_autofree char *title = n == 1 ? g_strdup_printf("Quit and lock %s?", open->str)
+                                    : g_strdup_printf("Quit and lock %d vaults?", n);
+    if (n == 1 && n_mounted)
+        g_string_append(open, " is still unlocked and mounted as a folder. Quitting unmounts "
+                              "and locks it.");
+    else
+        g_string_append_printf(open, " %s still unlocked.", n == 1 ? "is" : "are");
+    if (n > 1 && n_mounted)
+        g_string_append_printf(open, " Quitting also unmounts %s.", mounted->str);
+    Question q = {.title = title, .body = open->str, .labels = {"Cancel", "Lock and quit"}};
+    back_in_sight();
+    current->asking = true;
+    front_ask(&q, quit_answered, NULL);
+    return true;
+}
+
 static void ask_now(Leaver *l)
 {
     bool quit = quitting();
@@ -222,7 +254,7 @@ static void ask_now(Leaver *l)
     g_autofree char *title = NULL, *body = NULL, *button = NULL, *save = NULL;
     Question q = {.labels = {"Cancel"}, .destructive = true};
     back_in_sight();
-    current->asking = true;
+    current->asking = current->warned = true;
     if (l->ask == ASK_TEXT) {
         g_autofree char *name = front_unsaved_name(l->tv);
         title = g_strdup_printf("Save the changes to %s?", name);
@@ -360,7 +392,7 @@ static void go_on(void)
     if (current->asking)
         return;
     if (quitting() && !current->stop && activity_running(NULL)) {
-        current->asking = true;
+        current->asking = current->stop = true;     /* it is only seen after a yes */
         back_in_sight();
         Question q = {
             .title = "Files are still being processed",
@@ -376,6 +408,8 @@ static void go_on(void)
         if (l->ask && !current->asking)
             ask_now(l);
     }
+    if (quitting() && !open_questions && !current->warned && ask_to_quit())
+        return;
     if (quitting() && !open_questions && !current->stopped) {
         activity_cancel(NULL);
         current->stop = current->stopped = true;    /* what comes now is wanted */
@@ -400,7 +434,7 @@ static void go_on(void)
     }
 }
 
-void leave(TfVault *const *tvs, guint n, LeaveThen then)
+static void leave_these(TfVault *const *tvs, guint n, LeaveThen then, bool agreed)
 {
     bool running = current != NULL;
     if (!running) {
@@ -408,6 +442,7 @@ void leave(TfVault *const *tvs, guint n, LeaveThen then)
         current->all = g_ptr_array_new_with_free_func(leaver_free);
     }
     current->then = MAX(current->then, then);
+    current->warned = current->warned || agreed;
     for (guint i = 0; i < n; i++) {
         Leaver *l = leaver_of(tvs[i]);
         if (l && !(l->ready && tvs[i]->vault))
@@ -421,6 +456,11 @@ void leave(TfVault *const *tvs, guint n, LeaveThen then)
     go_on();
 }
 
+void leave(TfVault *const *tvs, guint n, LeaveThen then)
+{
+    leave_these(tvs, n, then, false);
+}
+
 void leave_then(TfVault *tv, void (*after)(TfVault *tv))
 {
     leave(&tv, 1, LEAVE_STAY);
@@ -431,7 +471,7 @@ void leave_then(TfVault *tv, void (*after)(TfVault *tv))
         after(tv);
 }
 
-static void leave_some(bool only_open, bool not_mounted, LeaveThen then)
+static void leave_some(bool only_open, bool not_mounted, LeaveThen then, bool agreed)
 {
     g_autoptr(GPtrArray) a = g_ptr_array_new_with_free_func(g_object_unref);
     for (guint i = 0; i < g_list_model_get_n_items(vaults()); i++) {
@@ -442,20 +482,31 @@ static void leave_some(bool only_open, bool not_mounted, LeaveThen then)
             continue;
         g_ptr_array_add(a, g_object_ref(tv));
     }
-    leave((TfVault *const *)a->pdata, a->len, then);
+    leave_these((TfVault *const *)a->pdata, a->len, then, agreed);
 }
 
 void leave_all(LeaveThen then)
 {
-    leave_some(then != LEAVE_QUIT, false, then);
+    leave_some(then != LEAVE_QUIT, false, then, false);
 }
 
+void leave_at_once(void)
+{
+    leave_some(false, false, LEAVE_QUIT, true);
+}
+
+/* While a vault is open, TuxFS goes on in the tray. Else there is nothing to go on for. */
 void leave_window(void)
 {
-    if (settings.close_to_tray && background_to_tray())
+    bool open = false;
+    for (guint i = 0; !open && i < g_list_model_get_n_items(vaults()); i++) {
+        g_autoptr(TfVault) tv = g_list_model_get_item(vaults(), i);
+        open = tv->vault || tv->busy;
+    }
+    if (open && settings.stay_in_tray && background_to_tray())
         return;
     if (settings.stay_for_mounted && vaults_mounted(NULL))
-        leave_some(true, true, LEAVE_HIDE);
+        leave_some(true, true, LEAVE_HIDE, false);
     else
         leave_all(LEAVE_QUIT);
 }

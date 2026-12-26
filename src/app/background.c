@@ -25,7 +25,7 @@ static void show_note(const char *names, bool quietly)
     g_autofree char *body = g_strdup_printf(
         "Other programs can still use files of %s. Lock when you are done.", names);
     g_notification_set_body(n, body);
-    g_notification_add_button(n, "Lock and quit", "app.quit");
+    g_notification_add_button(n, "Lock and quit", "app.lock-and-quit");
     if (quietly)
         g_notification_set_priority(n, G_NOTIFICATION_PRIORITY_LOW);
     g_application_send_notification(g_application_get_default(), NOTE, n);

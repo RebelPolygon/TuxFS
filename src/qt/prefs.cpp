@@ -177,19 +177,12 @@ void Prefs::addTray(QVBoxLayout *to)
     look = addChoice(to, "Icon in the system tray", all, tray_about(), &look_note);
     look->setCurrentIndex(look_was);
     closing = addCheck(to, "Closing the window minimizes it to the tray",
-                       "Vaults then stay open until you lock them or quit. Otherwise, closing "
-                       "locks them all.", &settings.close_to_tray);
-    closing->setEnabled(tray_has_place());
-    /* One does not go without the other. */
-    connect(look, &QComboBox::activated, this, [this](int i) {
-        if (i == TRAY_OFF)
-            closing->setChecked(false);
-        changed();
-    });
-    connect(closing, &QCheckBox::clicked, this, [this](bool on) {
-        if (on && look->currentIndex() == TRAY_OFF)
-            look->setCurrentIndex(TRAY_PANEL);
-    });
+                       "While a vault is unlocked. When all are locked, closing ends TuxFS.",
+                       &settings.stay_in_tray);
+    const auto allow = [this](int i) { closing->setEnabled(i != TRAY_OFF && tray_has_place()); };
+    allow(look->currentIndex());
+    connect(look, &QComboBox::currentIndexChanged, this, allow);
+    connect(look, &QComboBox::activated, this, [this] { changed(); });
 }
 
 void Prefs::addAutostart(QVBoxLayout *to)
@@ -268,7 +261,8 @@ Prefs::Prefs()
     addCheck(p, "Lock when the screen is locked", {}, &settings.lock_on_screen_lock);
     addCheck(p, "Lock before the computer sleeps", {}, &settings.lock_on_suspend);
     addCheck(p, "Keep running for mounted vaults",
-             "Closing the window then leaves them usable. Otherwise it locks every vault.",
+             "For closing the window without a system tray. Otherwise it asks whether to lock "
+             "them and quit.",
              &settings.stay_for_mounted);
     addAutostart(p);
     p->addStretch();
@@ -364,7 +358,7 @@ void Prefs::refresh()
         look->setCurrentIndex(settings.tray);
     look_was = settings.tray;
     look_note->setText(tray_about());
-    closing->setEnabled(tray_has_place());
+    closing->setEnabled(look->currentIndex() != TRAY_OFF && tray_has_place());
 }
 
 void Prefs::apply()
