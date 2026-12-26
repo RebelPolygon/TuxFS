@@ -126,6 +126,8 @@ static gboolean told(GIOChannel *in, GIOCondition c, gpointer data)
         setting(a, b);
     else if (g_str_equal(cmd, "state"))
         puts(named(a)->vault ? "open" : "locked");
+    else if (g_str_equal(cmd, "busy"))
+        puts(named(a)->busy ? "yes" : "no");
     else if (g_str_equal(cmd, "act"))
         vault_act(named(a), b);
     else if (g_str_equal(cmd, "store"))

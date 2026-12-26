@@ -150,7 +150,8 @@ def main():
     if os.access("/dev/fuse", os.R_OK | os.W_OK) and shutil.which("fusermount3"):
         folder = home + "/Vaults/B"; there = lambda: os.path.ismount(folder)
         def mounted(*args):
-            t = Tool(*args); t.do("set", "tray", 0); t.do("unlock", "B"); t.do("store", "B", "/x"); t.do("act", "B", "mount"); Panel.wait(there); return t
+            t = Tool(*args); t.do("set", "tray", 0); t.do("unlock", "B"); t.do("store", "B", "/x"); t.do("act", "B", "mount")
+            Panel.wait(there); Panel.wait(lambda: t.do("busy", "B") == ["no"]); return t        # the kernel is ready before we are
         t = mounted(); is_("a mounted vault", there(), True); t.do("close"); is_("  closing the window locks it as well", (t.ended(), there()), (True, False))
         t = mounted("0"); f = open(folder + "/x"); told = t.do("close")
         is_("a program uses a file of it: asks first", (told[:1], "python" in "".join(told[1:]), t.do("hidden"), there()), (["“B” is in use by other programs"], True, ["no"], True))
