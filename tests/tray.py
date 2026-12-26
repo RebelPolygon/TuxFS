@@ -18,7 +18,7 @@ class Panel:
       <signal name="StatusNotifierHostRegistered"/><signal name="StatusNotifierHostUnregistered"/></interface></node>"""
 
     def __init__(self, shows=True):
-        self.bus, self.shows, self.items, self.signals, self.name = Gio.bus_get_sync(Gio.BusType.SESSION), shows, [], [], 0
+        self.bus, self.shows, self.items, self.signals, self.name = Gio.bus_get_sync(Gio.BusType.SESSION), shows, [], [], 0; self.on = {}
         self.bus.register_object("/StatusNotifierWatcher", Gio.DBusNodeInfo.new_for_xml(self.XML).interfaces[0], self.call, self.get, None)
         self.bus.signal_subscribe(None, None, None, None, None, Gio.DBusSignalFlags.NONE, lambda c, s, p, i, n, a: self.signals.append(n) if i in (ITEM, MENU) else None)
 
@@ -58,9 +58,10 @@ class Panel:
         return self.ask(item, "/StatusNotifierItem", "org.freedesktop.DBus.Properties", "GetAll", GLib.Variant("(s)", (ITEM,))).unpack()[0]
 
     def menu(self, item):
-        """{label: number}, with "off" for what cannot be chosen."""
+        """{label: number}, with "off" for what cannot be chosen. As Plasma does it, that stays unless it is told anew."""
         all = self.ask(item, self.get_all(item)["Menu"], MENU, "GetLayout", GLib.Variant("(iias)", (0, -1, []))).unpack()[1][2]
-        return {p["label"]: "off" if p.get("enabled") is False else n for n, p, _ in all if "label" in p}
+        self.on |= {n: p["enabled"] for n, p, _ in all if "enabled" in p}
+        return {p["label"]: n if self.on.get(n, True) else "off" for n, p, _ in all if "label" in p}
 
     def click(self, item, number):
         self.ask(item, self.get_all(item)["Menu"], MENU, "Event", GLib.Variant("(isvu)", (number, "clicked", GLib.Variant("i", 0), 0)))

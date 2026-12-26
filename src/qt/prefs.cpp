@@ -266,7 +266,7 @@ Prefs::Prefs()
     addAutostart(p);
     p->addStretch();
 
-    p = addPage("sidebar", "preferences-desktop-notification", "System tray");
+    p = addPage("sidebar", "preferences-desktop-plasma", "System tray");
     addTray(p);
     p->addStretch();
 

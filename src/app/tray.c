@@ -210,8 +210,9 @@ static GVariant *entry_properties(const Entry *e, const char *const *names)
         g_autofree char *label = g_strjoinv("__", parts);
         g_variant_builder_add(&b, "{sv}", "label", g_variant_new_string(label));
     }
-    if (e && e->off && wanted(names, "enabled"))
-        g_variant_builder_add(&b, "{sv}", "enabled", g_variant_new_boolean(FALSE));
+    /* It need not be told that it can be chosen. But KDE would leave it as it was before. */
+    if (e && e->label && wanted(names, "enabled"))
+        g_variant_builder_add(&b, "{sv}", "enabled", g_variant_new_boolean(!e->off));
     return g_variant_builder_end(&b);
 }
 
