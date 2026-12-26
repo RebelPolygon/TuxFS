@@ -1414,23 +1414,6 @@ static void add_explorer_actions(Explorer *ex)
     ex->actions = group;
 }
 
-static void menu_add(GMenu *m, const char *label, const char *action,
-                     const char *accel)
-{
-    GMenuItem *i = g_menu_item_new(label, action);
-    if (accel)
-        g_menu_item_set_attribute(i, "accel", "s", accel);
-    g_menu_append_item(m, i);
-    g_object_unref(i);
-}
-
-static void menu_section(GMenu *m, GMenu *section)
-{
-    if (g_menu_model_get_n_items(G_MENU_MODEL(section)))
-        g_menu_append_section(m, NULL, G_MENU_MODEL(section));
-    g_object_unref(section);
-}
-
 static GMenu *add_menu(void)
 {
     GMenu *m = g_menu_new(), *a = g_menu_new(), *b = g_menu_new();
@@ -1549,6 +1532,7 @@ static GMenuModel *more_menu(gpointer data)
         g_object_unref(item);
     }
     g_object_unref(v);
+    menu_add_general(m);
     return G_MENU_MODEL(m);
 }
 

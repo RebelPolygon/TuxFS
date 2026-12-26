@@ -259,6 +259,13 @@ static void accept_vaults(GtkWidget *page, TfVault *tv)
     gtk_widget_add_controller(page, GTK_EVENT_CONTROLLER(t));
 }
 
+static GMenuModel *locked_menu(gpointer tv)
+{
+    GMenuModel *m = vault_menu(tv);
+    menu_add_general(G_MENU(m));
+    return m;
+}
+
 static GtkWidget *locked_page_new(TfVault *tv)
 {
     LockedPage *p = g_new0(LockedPage, 1);
@@ -269,8 +276,7 @@ static GtkWidget *locked_page_new(TfVault *tv)
     g_object_set_data_full(G_OBJECT(p->page), "locked-page", p, locked_page_free);
 
     gtk_header_bar_pack_end(GTK_HEADER_BAR(header),
-                            live_menu_button(ICON("menu"), "Vault options",
-                                             (MenuFunc)vault_menu, tv));
+                            live_menu_button(ICON("menu"), "Vault options", locked_menu, tv));
 
     gtk_widget_add_css_class(avatar, "avatar");
     gtk_widget_add_css_class(avatar, "large");
@@ -351,6 +357,8 @@ static GtkWidget *locked_page_new(TfVault *tv)
 static GtkWidget *welcome_page(void)
 {
     GtkWidget *page = vbox(0), *box = vbox(12), *buttons = hbox(10);
+    GtkWidget *header = header_new(HEADER_PAGE);
+    g_autoptr(GMenu) menu = g_menu_new();
     GtkWidget *logo = gtk_image_new_from_resource(
         "/org/tuxfs/TuxFS/icons/128x128/apps/org.tuxfs.TuxFS.png");
     GtkWidget *title = gtk_label_new("Welcome to TuxFS");
@@ -379,7 +387,10 @@ static GtkWidget *welcome_page(void)
     gtk_widget_set_valign(box, GTK_ALIGN_CENTER);
     gtk_widget_set_vexpand(box, TRUE);
     gtk_widget_set_margin_bottom(box, 48);
-    box_add(page, header_new(HEADER_PAGE), box, NULL);
+    menu_add_general(menu);
+    gtk_header_bar_pack_end(GTK_HEADER_BAR(header),
+                            menu_button(ICON("menu"), "More", G_MENU_MODEL(menu)));
+    box_add(page, header, box, NULL);
     accept_vaults(page, NULL);
     return page;
 }

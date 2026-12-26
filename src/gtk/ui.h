@@ -53,6 +53,9 @@ GtkWidget *toolbar_new(GtkWidget *first, GtkWidget *middle, GtkWidget **end);
 GtkFileDialog *file_dialog_new(const char *title, const char *accept);
 void       file_dialog_led_to(GFile *chosen, bool next_to_it);
 GtkWidget *menu_button(const char *icon, const char *tooltip, GMenuModel *menu);
+void       menu_add(GMenu *m, const char *label, const char *action, const char *accel);
+void       menu_section(GMenu *m, GMenu *section);     /* takes it; not if it is empty */
+void       menu_add_general(GMenu *m);     /* what the menu of each page ends with */
 /* The same with a menu that is made anew each time it opens. */
 typedef GMenuModel *(*MenuFunc)(gpointer data);
 GtkWidget *live_menu_button(const char *icon, const char *tooltip,

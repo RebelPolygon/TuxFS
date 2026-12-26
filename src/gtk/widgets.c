@@ -230,6 +230,30 @@ void file_dialog_led_to(GFile *chosen, bool next_to_it)
     g_object_unref(place);
 }
 
+void menu_add(GMenu *m, const char *label, const char *action, const char *accel)
+{
+    GMenuItem *i = g_menu_item_new(label, action);
+    if (accel)
+        g_menu_item_set_attribute(i, "accel", "s", accel);
+    g_menu_append_item(m, i);
+    g_object_unref(i);
+}
+
+void menu_section(GMenu *m, GMenu *section)
+{
+    if (g_menu_model_get_n_items(G_MENU_MODEL(section)))
+        g_menu_append_section(m, NULL, G_MENU_MODEL(section));
+    g_object_unref(section);
+}
+
+void menu_add_general(GMenu *m)
+{
+    GMenu *a = g_menu_new();
+    menu_add(a, "Settings…", "app.prefs", "<Control>comma");
+    menu_add(a, "Keyboard shortcuts", "app.keys", "F1");
+    menu_section(m, a);
+}
+
 GtkWidget *menu_button(const char *icon, const char *tooltip, GMenuModel *menu)
 {
     GtkWidget *b = gtk_menu_button_new();
