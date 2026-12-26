@@ -856,16 +856,19 @@ void FileView::wheelEvent(QWheelEvent *e)
 /* Qt would copy the name to the clipboard, and would not take it back. */
 void FileView::keyPressEvent(QKeyEvent *e)
 {
-    const int key = e->key();
+    const int key = e->key(), last = model->rowCount() - 1;
     const bool from_there = key == Qt::Key_Up || key == Qt::Key_Down || key == Qt::Key_Left ||
                             key == Qt::Key_Right || key == Qt::Key_Return ||
-                            key == Qt::Key_Enter || key == Qt::Key_Space;
+                            key == Qt::Key_Enter || key == Qt::Key_Space ||
+                            key == Qt::Key_Home || key == Qt::Key_End;
     if (e == QKeySequence::Copy) {
         e->ignore();
-    } else if (from_there && !marked && !selectedCount() && model->rowCount() &&
+    } else if (from_there && !marked && !selectedCount() && last >= 0 &&
                !(e->modifiers() & ~Qt::KeypadModifier)) {
         /* Nobody can see yet where it would start from, so that is shown first. */
-        setCurrentIndex(model->index(qMax(0, currentIndex().row())));
+        setCurrentIndex(model->index(key == Qt::Key_Home  ? 0
+                                     : key == Qt::Key_End ? last
+                                                          : qMax(0, currentIndex().row())));
     } else {
         QAbstractItemView::keyPressEvent(e);
     }
