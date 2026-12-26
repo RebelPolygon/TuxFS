@@ -99,7 +99,8 @@ p.terminate(); p.wait()
 
 # killed together with what cleans up after it, as when the whole session is
 env = os.environ | {"HOME": work, "XDG_RUNTIME_DIR": work + "/run"}
-env.pop("XDG_CONFIG_HOME", None)
+for name in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "TUXFS_HOME"):
+    env.pop(name, None)
 os.makedirs(work + "/run"); os.makedirs(work + "/Vaults")
 p = subprocess.Popen([tool, "mount", folder, work + "/Vaults/A", *state], stdout=subprocess.PIPE, text=True)
 p.stdout.readline()

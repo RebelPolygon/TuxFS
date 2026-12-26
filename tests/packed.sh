@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.." || exit 1
 TYPE=${1:-gocryptfs} BUILD=${BUILD:-build}
 TOOL=$PWD/$BUILD/vaulttool PT=$PWD/$BUILD/packedtool
 WORK=$(mktemp -d); trap 'mountpoint -q "$WORK/small" && umount "$WORK/small"; chmod -R u+w "$WORK"; rm -rf "$WORK"' EXIT; cd "$WORK" || exit 1
-export XDG_DATA_HOME=$WORK/data HOME=$WORK
+unset XDG_CONFIG_HOME XDG_STATE_HOME XDG_CACHE_HOME TUXFS_HOME; export XDG_DATA_HOME=$WORK/data HOME=$WORK
 # A state of its own for each call: CryFS would mind the versions going apart.
 C=$XDG_DATA_HOME/tuxfs/unpacked bad=0
 ok() { printf '%-64s ok\n' "$1"; }

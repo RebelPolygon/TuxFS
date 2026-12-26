@@ -6,7 +6,7 @@ import os, shutil, subprocess, sys, tempfile, time
 build = os.path.abspath(sys.argv[1])
 home = tempfile.mkdtemp(prefix="twins-")
 env = os.environ | {"HOME": home, "XDG_RUNTIME_DIR": home + "/run", "PASS": "test", "ANSWER": "1"}
-for name in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "TUXFS_HOME"):
+for name in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "TUXFS_HOME"):
     env.pop(name, None)
 os.makedirs(home + "/run"); os.chmod(home + "/run", 0o700)
 bad = 0

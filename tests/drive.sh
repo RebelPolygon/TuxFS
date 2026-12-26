@@ -4,6 +4,7 @@
 cd "$(dirname "$0")/.." || exit 1
 type=${1:-gocryptfs} B=$PWD/${BUILD:-build} bad=0
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT; cd "$WORK" || exit 1; mkdir stick disk home run; chmod 700 run
+unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME TUXFS_HOME     # or two of them share one list of vaults
 export HOME=$WORK/home XDG_RUNTIME_DIR=$WORK/run DRIVE=$WORK/stick MBS=30 LOG=$WORK/log WATCH=1 PASS=test
 is() { if [[ $2 == $3 ]]; then printf '%-10s %-60s ok\n' "$type" "$1"; else printf '%-10s %-60s FAILED\n    got: %s\n' "$type" "$1" "${2:0:900}"; bad=1; fi; }
 slow() { : > "$LOG"; ASAN_OPTIONS=${ASAN_OPTIONS:-}:verify_asan_link_order=0 LD_PRELOAD=$B/slowdrive.so "$@" 2>&1; }

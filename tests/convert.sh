@@ -3,7 +3,8 @@
 # Needs libjxl, and Python's Pillow to make the pictures; without them, there is nothing to do.
 cd "$(dirname "$0")/.." || exit 1
 type=${1:-gocryptfs} B=$PWD/${BUILD:-build} T=$PWD/tests bad=0 n=0
-WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT; cd "$WORK" || exit 1; export HOME=$WORK STATE=$WORK/state
+WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT; cd "$WORK" || exit 1
+unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME TUXFS_HOME; export HOME=$WORK STATE=$WORK/state
 is() { if [[ $2 == $3 ]]; then printf '%-10s %-60s ok\n' "$type" "$1"; else printf '%-10s %-60s FAILED\n    got: %s\n' "$type" "$1" "${2:0:900}"; bad=1; fi; }
 python3 -I "$T/make-jpegs.py" src 2> err || { echo "convert.sh: no Pillow, left out"; exit 0; }
 new() { n=$((n + 1)); v=v$n; mkdir $v; "$B/vaulttool" create $v --type "$type" --logn 10 --fast --state "$STATE"
