@@ -398,6 +398,65 @@ void MessageBar::paintEvent(QPaintEvent *)
     p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 6, 6);
 }
 
+/* ---- short messages ------------------------------------------------------------------ */
+
+Bubble::Bubble(QWidget *in) : QWidget(in), label(new QLabel)
+{
+    auto *all = new QVBoxLayout(this);
+    all->setContentsMargins(SHADE + 18, SHADE + 11, SHADE + 18, SHADE + 11);
+    all->addWidget(label);
+    QFont f = font();
+    f.setWeight(QFont::Medium);
+    label->setFont(f);
+    label->setWordWrap(true);
+    label->setAlignment(Qt::AlignCenter);
+    label->setTextFormat(Qt::PlainText);
+    setAttribute(Qt::WA_TransparentForMouseEvents);
+    hide();
+    timer.setSingleShot(true);
+    connect(&timer, &QTimer::timeout, this, &QWidget::hide);
+}
+
+void Bubble::say(const QString &text)
+{
+    const QWidget *in = parentWidget();
+    const QMargins m = layout()->contentsMargins();
+    const int around = m.left() + m.right();
+    const int most = qMin(in->width() - 2 * SHADE - around, 64 * fontMetrics().averageCharWidth());
+    QPalette p = in->palette();
+    p.setColor(QPalette::WindowText, in->palette().color(QPalette::Window));
+    label->setPalette(p);
+    label->setText(text);
+    label->setFixedWidth(qMin(most, label->fontMetrics().horizontalAdvance(text) + 4));
+    label->setFixedHeight(label->heightForWidth(label->width()));
+    adjustSize();
+    move((in->width() - width()) / 2, in->height() - height() - ABOVE);
+    show();
+    raise();
+    timer.start(3000 + 40 * int(text.size()));
+    QAccessibleEvent told(label, QAccessible::Alert);
+    QAccessible::updateAccessibility(&told);
+}
+
+void Bubble::paintEvent(QPaintEvent *)
+{
+    const QPalette p = parentWidget()->palette();
+    const QRectF r = QRectF(rect()).adjusted(SHADE, SHADE, -SHADE, -SHADE);
+    QColor edge = p.color(QPalette::Window);
+    const QColor paper = mix(p.color(QPalette::WindowText), edge, 0.9);
+    QPainter to(this);
+    to.setRenderHint(QPainter::Antialiasing);
+    to.setPen(Qt::NoPen);
+    for (int i = SHADE - 3; i > 0; i--) {   /* one on the other: darker towards the box */
+        to.setBrush(QColor(0, 0, 0, 1 + (SHADE - i) * 3 / 4));
+        to.drawRoundedRect(r.adjusted(-i, 3 - i, i, 3 + i), 8 + i, 8 + i);
+    }
+    edge.setAlpha(110);             /* for what is behind it and as bright */
+    to.setPen(QPen(edge, 1));
+    to.setBrush(paper);
+    to.drawRoundedRect(r.adjusted(-0.5, -0.5, 0.5, 0.5), 8, 8);
+}
+
 Spinner::Spinner(int size, QWidget *parent) : QWidget(parent)
 {
     setFixedSize(size, size);

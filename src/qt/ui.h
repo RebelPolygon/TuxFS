@@ -129,6 +129,20 @@ private:
     QLabel *label;
 };
 
+/* A short message over everything else, that goes by itself. Its colours are the reverse of
+ * those of the window, so that nobody misses it. */
+class Bubble : public QWidget {
+public:
+    explicit Bubble(QWidget *in);
+    void say(const QString &text);
+protected:
+    void paintEvent(QPaintEvent *) override;
+private:
+    enum { SHADE = 14, ABOVE = 34 };            /* around it, and from the bottom */
+    QLabel *label;
+    QTimer  timer;
+};
+
 class Spinner : public QWidget {                /* runs while it is visible */
 public:
     explicit Spinner(int size = 22, QWidget *parent = nullptr);
@@ -604,8 +618,7 @@ private:
     Bar         *toolbar;
     QWidget     *below, *spacer;                /* for activities; see alignLocation() */
     LocationBar *location;
-    QLabel      *bubble;
-    QTimer       bubble_timer;
+    Bubble      *bubble = nullptr;
     QToolButton *add_button;                    /* for files, in the toolbar */
     QAction     *commands[N_COMMANDS], *lock, *mount, *lock_all, *icons, *details, *show_panel,
                 *show_menubar, *full, *close_tab, *next_tab, *previous_tab, *edit_path,

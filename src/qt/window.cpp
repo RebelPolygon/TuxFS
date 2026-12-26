@@ -574,17 +574,7 @@ void MainWindow::tabMenu(const QPoint &at)
 
 void MainWindow::toast(const QString &text)
 {
-    const QWidget *in = bubble->parentWidget();
-    const int most = qMin(in->width() - 40, 64 * fontMetrics().averageCharWidth());
-    bubble->setText(text);
-    bubble->setFixedWidth(qMin(most, fontMetrics().horizontalAdvance(text) + 48));
-    bubble->adjustSize();
-    bubble->move((in->width() - bubble->width()) / 2, in->height() - bubble->height() - 48);
-    bubble->show();
-    bubble->raise();
-    bubble_timer.start(3000 + 40 * int(text.size()));
-    QAccessibleEvent told(bubble, QAccessible::Alert);
-    QAccessible::updateAccessibility(&told);
+    bubble->say(text);
 }
 
 void MainWindow::openedByMouse()
@@ -745,7 +735,7 @@ protected:
 };
 
 MainWindow::MainWindow()
-    : tabs(new QTabWidget), splitter(new ThinSplitter), below(new QWidget), bubble(new QLabel)
+    : tabs(new QTabWidget), splitter(new ThinSplitter), below(new QWidget)
 {
     win = this;
     setWindowTitle("TuxFS");
@@ -803,19 +793,7 @@ MainWindow::MainWindow()
     rows->addWidget(splitter, 1);
     setCentralWidget(centre);
 
-    bubble->setParent(right);
-    bubble->setObjectName("toast");
-    bubble->setWordWrap(true);
-    bubble->setAlignment(Qt::AlignCenter);
-    bubble->setTextFormat(Qt::PlainText);
-    bubble->setAttribute(Qt::WA_TransparentForMouseEvents);
-    bubble->setStyleSheet("#toast { background: palette(tool-tip-base); padding: 10px 14px;"
-                          " color: palette(tool-tip-text); border-radius: 8px;"
-                          " border: 1px solid palette(mid); }");
-    bubble->hide();
-    bubble_timer.setSingleShot(true);
-    connect(&bubble_timer, &QTimer::timeout, bubble, &QWidget::hide);
-
+    bubble = new Bubble(right);
     insert(welcome_page(), 0);
     resize(settings.width, settings.height);
     if (settings.maximized)

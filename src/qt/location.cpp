@@ -264,14 +264,21 @@ void LocationBar::entered()
     auto look = std::make_shared<Look>(Look{vault_ref(page->vault), path, {}, 0});
     in_background(
         [look] { look->result = vault_stat(look->vault, look->path, &look->st); },
-        [this, look, asked = page] {
+        [this, look, typed, asked = page] {
             const QByteArray name = look->path;
             vault_unref(look->vault);
             if (!asked || asked != page)
                 return;
             if (look->result) {
                 g_autofree char *shown_name = display_name(name);
-                ::toast("“%s” cannot be opened: %s", shown_name, error_text(look->result));
+                if (look->result == -ENOENT || look->result == -ENOTDIR)
+                    ::toast("There is no “%s” in this vault", shown_name);
+                else
+                    ::toast("“%s” cannot be opened: %s", shown_name, error_text(look->result));
+                edit();                         /* so that it can be corrected */
+                field->setText(QString::fromUtf8(typed));
+                field->selectAll();
+                field->setModified(true);
                 return;
             }
             g_autofree char *parent = vault_path_parent(name);
