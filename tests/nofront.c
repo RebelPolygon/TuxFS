@@ -11,6 +11,8 @@ void front_start(GApplication *app) {}
 void front_show(void) {}
 void front_hide(void) {}
 bool front_has_dialogs(void) { return false; }
+bool front_has_focus(void) { return true; }
+void front_settings_changed(void) {}
 void front_end(void) {}
 void front_hold_session(const char *why, bool work) {}
 
@@ -66,6 +68,7 @@ bool front_rescue(TfVault *tv, char **kept)
 void front_activity_begin(ActivityView *a) {}
 void front_activity_update(ActivityView *a) {}
 void front_activity_end(ActivityView *a) {}
+void front_progress(int percent) {}
 gpointer front_thumbnail(Vault *v, const char *path, FileKind kind, int size) { return NULL; }
 void front_thumbnail_free(gpointer thumb) {}
 GBytes *front_turned_png(GBytes *file, int quarters, GError **error) { return NULL; }

@@ -239,6 +239,26 @@ static void locked_page_update(TfVault *tv, gpointer page)
         gtk_widget_add_css_class(p->unlock, "suggested");
 }
 
+static gboolean dropped_outside(GtkDropTarget *t, const GValue *value, double x, double y,
+                                gpointer data)
+{
+    TfVault *tv = g_object_get_data(G_OBJECT(t), "vault");
+    GSList *files = gdk_file_list_get_files(g_value_get_boxed(value));
+    files_dropped_outside(tv, files);
+    g_slist_free(files);
+    return TRUE;
+}
+
+/* On a page that shows no files. tv: the locked one it is about, or NULL. */
+static void accept_vaults(GtkWidget *page, TfVault *tv)
+{
+    GtkDropTarget *t = gtk_drop_target_new(GDK_TYPE_FILE_LIST, GDK_ACTION_COPY);
+    if (tv)
+        g_object_set_data_full(G_OBJECT(t), "vault", g_object_ref(tv), g_object_unref);
+    g_signal_connect(t, "drop", G_CALLBACK(dropped_outside), NULL);
+    gtk_widget_add_controller(page, GTK_EVENT_CONTROLLER(t));
+}
+
 static GtkWidget *locked_page_new(TfVault *tv)
 {
     LockedPage *p = g_new0(LockedPage, 1);
@@ -319,6 +339,7 @@ static GtkWidget *locked_page_new(TfVault *tv)
     box_add(p->page, header, scroll, NULL);
     g_signal_connect_object(tv, "changed", G_CALLBACK(locked_page_update),
                             p->page, G_CONNECT_DEFAULT);
+    accept_vaults(p->page, tv);
     locked_page_update(tv, p->page);
     return p->page;
 }
@@ -359,6 +380,7 @@ static GtkWidget *welcome_page(void)
     gtk_widget_set_vexpand(box, TRUE);
     gtk_widget_set_margin_bottom(box, 48);
     box_add(page, header_new(HEADER_PAGE), box, NULL);
+    accept_vaults(page, NULL);
     return page;
 }
 
@@ -830,7 +852,7 @@ static void sidebar_fill(GtkWidget *box)
 /* ---- what is running ---------------------------------------------------------------------- */
 
 typedef struct {
-    GtkWidget *row, *bar, *detail;
+    GtkWidget *row, *file, *bar, *detail, *percent, *rest;
 } Progressing;
 
 static void stop_clicked(GtkButton *b, gpointer data)
@@ -839,32 +861,62 @@ static void stop_clicked(GtkButton *b, gpointer data)
     activity_stop(data);
 }
 
+static GtkWidget *middle_label(const char *text, const char *css_class)
+{
+    GtkWidget *l = label_new(text, css_class);
+    gtk_label_set_ellipsize(GTK_LABEL(l), PANGO_ELLIPSIZE_MIDDLE);
+    return l;
+}
+
 void front_activity_begin(ActivityView *a)
 {
     Progressing *p = a->front = g_new(Progressing, 1);
-    GtkWidget *text = vbox(6), *cancel = icon_button(ICON("close"), "Cancel", NULL);
-    p->row = hbox(6);
+    GtkWidget *cancel = icon_button(ICON("close"), "Cancel", NULL);
+    GtkWidget *top = hbox(6), *numbers = hbox(8), *title = middle_label(a->what, "heading");
+    p->row = vbox(5);
+    p->file = middle_label("", "caption");
     p->bar = gtk_progress_bar_new();
     p->detail = label_new("", "caption");
+    p->percent = gtk_label_new("");
+    p->rest = label_new("", "caption");
     gtk_widget_add_css_class(p->row, "activity");
-    gtk_widget_add_css_class(p->detail, "numeric");
-    gtk_widget_set_hexpand(text, TRUE);
-    box_add(text, label_new(a->what, "heading"), p->bar, p->detail, NULL);
-    box_add(p->row, text, cancel, NULL);
+    gtk_widget_add_css_class(p->percent, "caption");
+    for (int i = 0; i < 3; i++)
+        gtk_widget_add_css_class(i == 0 ? p->detail : i == 1 ? p->percent : p->rest, "numeric");
+    gtk_widget_set_hexpand(title, TRUE);
+    gtk_widget_set_hexpand(p->detail, TRUE);
+    gtk_widget_set_visible(p->file, FALSE);
+    gtk_widget_set_visible(p->rest, FALSE);
+    name_widget(p->bar, a->what);
+    box_add(top, title, cancel, NULL);
+    box_add(numbers, p->detail, p->percent, NULL);
+    box_add(p->row, top, p->file, p->bar, numbers, p->rest, NULL);
     g_signal_connect(cancel, "clicked", G_CALLBACK(stop_clicked), a);
     gtk_box_append(GTK_BOX(activity), p->row);
+}
+
+/* A line that was there once stays, or all of it would jump. */
+static void set_line(GtkWidget *label, const char *text)
+{
+    gtk_label_set_text(GTK_LABEL(label), text ? text : "");
+    if (text && *text)
+        gtk_widget_set_visible(label, TRUE);
 }
 
 void front_activity_update(ActivityView *a)
 {
     Progressing *p = a->front;
+    char percent[8] = "";
     if (a->part < 0)
         gtk_progress_bar_pulse(GTK_PROGRESS_BAR(p->bar));
     else
         gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(p->bar), a->part);
+    if (a->part >= 0)
+        g_snprintf(percent, sizeof percent, "%d %%", (int)(a->part * 100));
     gtk_label_set_text(GTK_LABEL(p->detail), a->detail);
-    if (a->file)
-        gtk_widget_set_tooltip_text(p->row, a->file);
+    gtk_label_set_text(GTK_LABEL(p->percent), percent);
+    set_line(p->file, a->file);
+    set_line(p->rest, a->rest);
 }
 
 void front_activity_end(ActivityView *a)
@@ -872,6 +924,14 @@ void front_activity_end(ActivityView *a)
     Progressing *p = a->front;
     gtk_box_remove(GTK_BOX(activity), p->row);
     g_free(p);
+}
+
+void front_progress(int percent)
+{
+    g_autofree char *title = percent < 0 ? g_strdup("TuxFS")
+                                         : g_strdup_printf("%d %% – TuxFS", percent);
+    if (window)
+        gtk_window_set_title(window, title);
 }
 
 /* ======================================================================== */
@@ -1060,6 +1120,7 @@ void main_window_new(GtkApplication *app)
         gtk_widget_add_controller(GTK_WIDGET(window), keys);
     }
     g_signal_connect(window, "realize", G_CALLBACK(realized), NULL);
+    window_with_icon(GTK_WIDGET(window));
     g_signal_connect(window, "close-request", G_CALLBACK(close_request), NULL);
     g_signal_connect(window, "notify::fullscreened", G_CALLBACK(state_changed),
                      NULL);

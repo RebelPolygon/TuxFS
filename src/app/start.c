@@ -1,9 +1,9 @@
 /* TuxFS - start and end of the program.
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * All front ends use the same id: they have the same list of vaults and the same working
- * copies, so only one TuxFS runs at a time. Starting another one shows the window of the
- * first. */
+ * Each front end runs once: starting it again shows the window that is there. Two different
+ * ones can run at the same time. They have the same settings and the same list of vaults,
+ * see settings.c and vaults.c, and take turns with each vault, see claim.c. */
 #include <glib-unix.h>
 #include <signal.h>
 #include <stdio.h>
@@ -40,6 +40,12 @@ static void act_lock_all(GSimpleAction *a, GVariant *p, gpointer app)
     leave_all(LEAVE_STAY);
 }
 
+/* Another TuxFS wants to have a vault that is open here. */
+static void act_hand_over(GSimpleAction *a, GVariant *path, gpointer app)
+{
+    vault_hand_over(path);
+}
+
 static void act_quit(GSimpleAction *a, GVariant *p, gpointer app)
 {
     leave_all(LEAVE_QUIT);
@@ -49,8 +55,8 @@ static void act_quit(GSimpleAction *a, GVariant *p, gpointer app)
 
 static void start_unlocked(TfVault *tv, GError *error, gpointer data)
 {
-    if (!error)
-        return;
+    if (!error || g_error_matches(error, VAULT_ERROR, VAULT_ERROR_IN_USE))
+        return;                     /* the other TuxFS has it open already */
     user_needed = true;
     toast("“%s” could not be unlocked: %s", tv->name, error->message);
 }
@@ -96,15 +102,19 @@ static void startup(GApplication *app, gpointer data)
         {"create", act_create, NULL, NULL, NULL, {0}},
         {"show", act_show, NULL, NULL, NULL, {0}},
         {"lock-all", act_lock_all, NULL, NULL, NULL, {0}},
+        {"hand-over", act_hand_over, "ay", NULL, NULL, {0}},
         {"quit", act_quit, NULL, NULL, NULL, {0}}};
     settings_load();
     vaults_load();
+    settings_watch();
+    vaults_watch();
     guard_init();
     g_action_map_add_action_entries(G_ACTION_MAP(app), actions, G_N_ELEMENTS(actions), app);
     front_start(app);
     unlock_at_start();
     vaults_recover();
     autostart_refresh();
+    launcher_refresh();
 }
 
 static void activate(GApplication *app, gpointer data)
@@ -211,7 +221,7 @@ GApplication *app_new(GType type)
     } options[] = {{"create", "Open the form for a new vault"},
                    {"background", "Show the window only if a vault needs a password"},
                    {"version", "Print the version"}};
-    GApplication *app = g_object_new(type, "application-id", TUXFS_APP_ID, "flags",
+    GApplication *app = g_object_new(type, "application-id", own_id, "flags",
                                      G_APPLICATION_HANDLES_OPEN, NULL);
     g_application_set_option_context_parameter_string(app, "[VAULT...]");
     g_application_set_option_context_summary(

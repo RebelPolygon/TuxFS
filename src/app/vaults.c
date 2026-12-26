@@ -21,6 +21,9 @@ static void tf_vault_finalize(GObject *o)
     g_free(tv->path);
     g_free(tv->name);
     g_free(tv->mount_point);
+    g_ptr_array_unref(tv->opened);  /* empty, or it could not be locked */
+    if (tv->claim >= 0)
+        close(tv->claim);
     G_OBJECT_CLASS(tf_vault_parent_class)->finalize(o);
 }
 
@@ -33,6 +36,8 @@ static void tf_vault_class_init(TfVaultClass *c)
 
 static void tf_vault_init(TfVault *tv)
 {
+    tv->claim = -1;
+    tv->opened = g_ptr_array_new();
 }
 
 void tf_vault_changed(TfVault *tv)
@@ -80,45 +85,259 @@ static char *path_near_home(const char *escaped)
     return path;
 }
 
+/* ---- the file with the list --------------------------------------------------------- */
+
+/* Another TuxFS may change it as well. These are its contents as they were when it was last
+ * read or written here, and which vaults the list had then: what is different now was
+ * changed here, or there. */
+static GKeyFile *known;
+static char **known_order;
+
+static void vault_write(const TfVault *tv, GKeyFile *kf)
+{
+    g_autofree char *uri = g_filename_to_uri(tv->path, NULL, NULL);
+    g_autofree char *near = portable_home() ? path_from_home(tv->path) : NULL;
+    g_key_file_set_string(kf, tv->id, "path", uri ? uri : "");
+    if (near)
+        g_key_file_set_string(kf, tv->id, "near", near);
+    g_key_file_set_string(kf, tv->id, "type", tv->type == VAULT_CRYFS ? "cryfs" : "gocryptfs");
+    g_key_file_set_string(kf, tv->id, "name", tv->name);
+    g_key_file_set_boolean(kf, tv->id, "saved_key", tv->has_saved_key);
+    g_key_file_set_boolean(kf, tv->id, "open_at_start", tv->open_at_start);
+    g_key_file_set_boolean(kf, tv->id, "read_only", tv->read_only);
+    g_key_file_set_boolean(kf, tv->id, "mount", tv->mount_on_unlock);
+    g_key_file_set_boolean(kf, tv->id, "packed", tv->packed);
+    g_key_file_set_integer(kf, tv->id, "repair", tv->repair);
+    if (tv->mount_point)
+        g_key_file_set_string(kf, tv->id, "mount_point", tv->mount_point);
+}
+
+/* All but its path, which never changes. */
+static void vault_read(TfVault *tv, GKeyFile *kf)
+{
+#define GET(key) g_key_file_get_boolean(kf, tv->id, key, NULL)
+    tv->has_saved_key = GET("saved_key");
+    tv->open_at_start = GET("open_at_start");
+    tv->read_only = GET("read_only");
+    tv->mount_on_unlock = GET("mount");
+    tv->packed = GET("packed");
+#undef GET
+    tv->repair = CLAMP(g_key_file_get_integer(kf, tv->id, "repair", NULL), 0, 100);
+    g_free(tv->mount_point);
+    tv->mount_point = g_key_file_get_string(kf, tv->id, "mount_point", NULL);
+    g_free(tv->name);
+    tv->name = g_key_file_get_string(kf, tv->id, "name", NULL);
+    if (!tv->name) {
+        g_autofree char *base = g_path_get_basename(tv->path);
+        tv->name = display_name(base);
+    }
+}
+
+static TfVault *vault_from(GKeyFile *kf, const char *id)
+{
+    g_autofree char *uri = g_key_file_get_string(kf, id, "path", NULL);
+    g_autofree char *type = g_key_file_get_string(kf, id, "type", NULL);
+    g_autofree char *near = g_key_file_get_string(kf, id, "near", NULL);
+    char *path = near && portable_home() ? path_near_home(near) : NULL;
+    if (!path && uri)
+        path = g_filename_from_uri(uri, NULL, NULL);
+    if (!path)
+        return NULL;
+    TfVault *tv = g_object_new(TF_TYPE_VAULT, NULL);
+    tv->id = g_strdup(id);
+    tv->path = path;
+    tv->type = !g_strcmp0(type, "cryfs") ? VAULT_CRYFS : VAULT_GOCRYPTFS;
+    vault_read(tv, kf);
+    return tv;
+}
+
+/* NULL if it cannot be read. That does not mean that there are no vaults any more. */
+static GKeyFile *list_read(void)
+{
+    g_autofree char *path = config_path("vaults.ini"), *text = NULL;
+    g_autoptr(GKeyFile) kf = g_key_file_new();
+    gsize len;
+    if (!g_file_get_contents(path, &text, &len, NULL) ||
+        (len && !g_key_file_load_from_data(kf, text, len, G_KEY_FILE_KEEP_COMMENTS, NULL)))
+        return NULL;
+    return g_steal_pointer(&kf);
+}
+
+static char **ids_here(void)
+{
+    const guint n = g_list_model_get_n_items(vaults());
+    char **ids = g_new0(char *, n + 1);
+    for (guint i = 0; i < n; i++) {
+        g_autoptr(TfVault) tv = g_list_model_get_item(vaults(), i);
+        ids[i] = g_strdup(tv->id);
+    }
+    return ids;
+}
+
+static TfVault *vault_by_id(const char *id)
+{
+    for (guint i = 0; i < g_list_model_get_n_items(vaults()); i++) {
+        g_autoptr(TfVault) tv = g_list_model_get_item(vaults(), i);
+        if (g_str_equal(tv->id, id))
+            return tv;              /* the list keeps it alive */
+    }
+    return NULL;
+}
+
+/* Whether two files say the same about a vault. */
+static bool says_same(GKeyFile *a, GKeyFile *b, const char *id)
+{
+    static const char *const keys[] = {"name", "saved_key", "open_at_start", "read_only",
+                                       "mount", "packed", "repair", "mount_point"};
+    for (guint i = 0; i < G_N_ELEMENTS(keys); i++) {
+        g_autofree char *x = g_key_file_get_value(a, id, keys[i], NULL);
+        g_autofree char *y = g_key_file_get_value(b, id, keys[i], NULL);
+        if (g_strcmp0(x, y))
+            return false;
+    }
+    return true;
+}
+
+static bool has(char *const *ids, const char *id)
+{
+    return ids && g_strv_contains((const char *const *)ids, id);
+}
+
+/* Whether the vaults that both have are in another order. */
+static bool reordered(char *const *a, char *const *b)
+{
+    char *const *rest = b;
+    for (; a && *a; a++) {
+        if (!has(b, *a))
+            continue;
+        while (*rest && !g_str_equal(*rest, *a))
+            rest++;
+        if (!*rest)
+            return true;
+        rest++;
+    }
+    return false;
+}
+
+static bool in_use(TfVault *tv)
+{
+    return tv->vault || tv->busy || activity_running(tv);
+}
+
+/* Takes over what the other one has changed. ours: the list as this one would write it. */
+static void list_merge(GKeyFile *file, GKeyFile *ours, char *const *theirs)
+{
+    for (guint i = g_list_model_get_n_items(vaults()); i-- > 0;) {
+        g_autoptr(TfVault) tv = g_list_model_get_item(vaults(), i);
+        const bool there = g_key_file_has_group(file, tv->id);
+        const bool changed = !g_key_file_has_group(known, tv->id) ||
+                             !says_same(ours, known, tv->id);
+        if (!there && !changed && !in_use(tv)) {
+            g_key_file_remove_group(ours, tv->id, NULL);
+            g_list_store_remove(store, i);
+        } else if (there && !changed && !says_same(file, known, tv->id)) {
+            vault_read(tv, file);
+            vault_write(tv, ours);
+            tf_vault_changed(tv);
+        }
+    }
+    for (; *theirs; theirs++) {
+        if (g_key_file_has_group(known, *theirs) || vault_by_id(*theirs))
+            continue;               /* removed here, or there already */
+        g_autoptr(TfVault) tv = vault_from(file, *theirs);
+        if (tv) {
+            vault_write(tv, ours);
+            g_list_store_append(store, tv);
+        }
+    }
+}
+
+/* The groups of one file in another order: first, then all that is missing of second. */
+static GKeyFile *in_order(GKeyFile *kf, char *const *first, char *const *second)
+{
+    GKeyFile *to = g_key_file_new();
+    for (int round = 0; round < 2; round++)
+        for (char *const *id = round ? second : first; *id; id++) {
+            if (!g_key_file_has_group(kf, *id) || g_key_file_has_group(to, *id))
+                continue;
+            g_auto(GStrv) keys = g_key_file_get_keys(kf, *id, NULL, NULL);
+            for (int k = 0; keys[k]; k++) {
+                g_autofree char *value = g_key_file_get_value(kf, *id, keys[k], NULL);
+                g_key_file_set_value(to, *id, keys[k], value);
+            }
+        }
+    return to;
+}
+
+static void list_sync(bool write)
+{
+    const int lock = config_lock();
+    g_autoptr(GKeyFile) file = list_read(), ours = g_key_file_new();
+    g_autoptr(GError) e = NULL;
+    if (!known)
+        known = g_key_file_new();
+    if (!file)
+        file = g_key_file_ref(known);
+    g_auto(GStrv) theirs = g_key_file_get_groups(file, NULL);
+    for (guint i = 0; i < g_list_model_get_n_items(vaults()); i++) {
+        g_autoptr(TfVault) tv = g_list_model_get_item(vaults(), i);
+        vault_write(tv, ours);
+    }
+    list_merge(file, ours, theirs);
+    char **here = ids_here();
+    if (write) {
+        const bool moved = reordered(known_order, here);
+        g_autofree char *path = config_path("vaults.ini");
+        GKeyFile *result = in_order(ours, moved ? here : theirs, here);
+        if (!g_key_file_save_to_file(result, path, &e))
+            toast("The list of vaults could not be saved: %s", e->message);
+        g_key_file_unref(known);
+        known = result;
+    } else {
+        g_key_file_unref(known);
+        known = g_key_file_ref(file);
+    }
+    config_unlock(lock);
+    g_strfreev(known_order);
+    known_order = here;
+}
+
 void vaults_load(void)
 {
-    g_autofree char *file = config_path("vaults.ini");
-    g_autoptr(GKeyFile) kf = g_key_file_new();
     g_auto(GStrv) ids = NULL;
     vaults();
-    if (!g_key_file_load_from_file(kf, file, 0, NULL))
-        return;
-    ids = g_key_file_get_groups(kf, NULL);
+    known = list_read();
+    if (!known)
+        known = g_key_file_new();
+    ids = g_key_file_get_groups(known, NULL);
     for (int i = 0; ids[i]; i++) {
-        g_autofree char *uri = g_key_file_get_string(kf, ids[i], "path", NULL);
-        g_autofree char *type = g_key_file_get_string(kf, ids[i], "type", NULL);
-        g_autofree char *near = g_key_file_get_string(kf, ids[i], "near", NULL);
-        char *path = near && portable_home() ? path_near_home(near) : NULL;
-        if (!path && uri)
-            path = g_filename_from_uri(uri, NULL, NULL);
-        if (!path)
-            continue;
-        TfVault *tv = g_object_new(TF_TYPE_VAULT, NULL);
-        tv->id = g_strdup(ids[i]);
-        tv->path = path;
-        tv->type = !g_strcmp0(type, "cryfs") ? VAULT_CRYFS : VAULT_GOCRYPTFS;
-        tv->name = g_key_file_get_string(kf, ids[i], "name", NULL);
-        if (!tv->name) {
-            g_autofree char *base = g_path_get_basename(path);
-            tv->name = display_name(base);
-        }
-#define GET(key) g_key_file_get_boolean(kf, ids[i], key, NULL)
-        tv->has_saved_key = GET("saved_key");
-        tv->open_at_start = GET("open_at_start");
-        tv->read_only = GET("read_only");
-        tv->mount_on_unlock = GET("mount");
-        tv->packed = GET("packed");
-#undef GET
-        tv->repair = CLAMP(g_key_file_get_integer(kf, ids[i], "repair", NULL), 0, 100);
-        tv->mount_point = g_key_file_get_string(kf, ids[i], "mount_point", NULL);
-        g_list_store_append(store, tv);
-        g_object_unref(tv);
+        g_autoptr(TfVault) tv = vault_from(known, ids[i]);
+        if (tv)
+            g_list_store_append(store, tv);
     }
+    known_order = ids_here();
+}
+
+void vaults_save(void)
+{
+    list_sync(true);
+}
+
+static void list_changed(void)
+{
+    list_sync(false);
+}
+
+void vaults_watch(void)
+{
+    config_watch("vaults.ini", list_changed);
+}
+
+/* ---- what is in the list -------------------------------------------------------------- */
+
+static void add_folder(Mount *m, gpointer places)
+{
+    g_ptr_array_add(places, g_strdup(mount_folder(m)));
 }
 
 char **vaults_places(bool mounted)
@@ -133,10 +352,24 @@ char **vaults_places(bool mounted)
         if (tv->vault)              /* the working copy, for a vault file */
             g_ptr_array_add(a, g_strdup(vault_dir(tv->vault)));
         if (mounted && tv->mount)
-            g_ptr_array_add(a, g_strdup(mount_folder(tv->mount)));
+            add_folder(tv->mount, a);
+        if (mounted)
+            opened_each(tv, add_folder, a);
     }
     g_ptr_array_add(a, NULL);
     return (char **)g_ptr_array_free(a, FALSE);
+}
+
+typedef struct {
+    const char *path;
+    char       *inner;
+} Within;
+
+static void look_within(Mount *m, gpointer data)
+{
+    Within *w = data;
+    if (!w->inner)
+        w->inner = mount_inner(m, w->path);
 }
 
 TfVault *vaults_mounted_at(const char *path, char **inner)
@@ -144,42 +377,40 @@ TfVault *vaults_mounted_at(const char *path, char **inner)
     g_autofree char *real = realpath(path, NULL);
     for (guint i = 0; real && i < g_list_model_get_n_items(vaults()); i++) {
         g_autoptr(TfVault) tv = g_list_model_get_item(vaults(), i);
-        const char *folder = tv->vault && tv->mount ? mount_folder(tv->mount) : NULL;
-        if (folder && vault_path_within(real, folder)) {
-            const char *rest = real + strlen(folder);
-            *inner = g_strdup(*rest ? rest : "/");
+        Within w = {real, NULL};
+        if (tv->vault && tv->mount)
+            look_within(tv->mount, &w);
+        if (tv->vault)
+            opened_each(tv, look_within, &w);
+        if (w.inner) {
+            *inner = w.inner;
             return tv;              /* the list still has it */
         }
     }
     return NULL;
 }
 
-void vaults_save(void)
+bool vault_is_out(TfVault *tv)
 {
-    g_autofree char *file = config_path("vaults.ini");
-    g_autoptr(GKeyFile) kf = g_key_file_new();
-    g_autoptr(GError) e = NULL;
-    for (guint i = 0; i < g_list_model_get_n_items(vaults()); i++) {
-        g_autoptr(TfVault) tv = g_list_model_get_item(vaults(), i);
-        g_autofree char *uri = g_filename_to_uri(tv->path, NULL, NULL);
-        g_autofree char *near = portable_home() ? path_from_home(tv->path) : NULL;
-        g_key_file_set_string(kf, tv->id, "path", uri ? uri : "");
-        if (near)
-            g_key_file_set_string(kf, tv->id, "near", near);
-        g_key_file_set_string(kf, tv->id, "type",
-                              tv->type == VAULT_CRYFS ? "cryfs" : "gocryptfs");
-        g_key_file_set_string(kf, tv->id, "name", tv->name);
-        g_key_file_set_boolean(kf, tv->id, "saved_key", tv->has_saved_key);
-        g_key_file_set_boolean(kf, tv->id, "open_at_start", tv->open_at_start);
-        g_key_file_set_boolean(kf, tv->id, "read_only", tv->read_only);
-        g_key_file_set_boolean(kf, tv->id, "mount", tv->mount_on_unlock);
-        g_key_file_set_boolean(kf, tv->id, "packed", tv->packed);
-        g_key_file_set_integer(kf, tv->id, "repair", tv->repair);
-        if (tv->mount_point)
-            g_key_file_set_string(kf, tv->id, "mount_point", tv->mount_point);
-    }
-    if (!g_key_file_save_to_file(kf, file, &e))
-        toast("The list of vaults could not be saved: %s", e->message);
+    return tv->mount || tv->opened->len;
+}
+
+static void add_users(Mount *m, gpointer names)
+{
+    g_auto(GStrv) users = mount_users(m);
+    for (int i = 0; users[i]; i++)
+        if (!g_ptr_array_find_with_equal_func(names, users[i], g_str_equal, NULL))
+            g_ptr_array_add(names, g_strdup(users[i]));
+}
+
+char *vault_users(TfVault *tv)
+{
+    g_autoptr(GPtrArray) names = g_ptr_array_new_with_free_func(g_free);
+    if (tv->mount)
+        add_users(tv->mount, names);
+    opened_each(tv, add_users, names);
+    g_ptr_array_add(names, NULL);
+    return g_strjoinv(", ", (char **)names->pdata);
 }
 
 TfVault *vaults_find_path(const char *path)
@@ -214,7 +445,7 @@ TfVault *vaults_add(const char *path, VaultType type, bool packed, const char *n
     return tv;
 }
 
-static VaultType type_at(const char *path)
+VaultType vault_type_at(const char *path)
 {
     return g_file_test(path, G_FILE_TEST_IS_REGULAR) ? pack_detect(path)
                                                      : vault_detect(path);
@@ -222,14 +453,14 @@ static VaultType type_at(const char *path)
 
 void vaults_add_path(const char *path)
 {
-    TfVault *known = vaults_find_path(path);
-    if (known) {
-        front_select(known);
-        toast("“%s” is already in the list", known->name);
+    TfVault *there = vaults_find_path(path);
+    if (there) {
+        front_select(there);
+        toast("“%s” is already in the list", there->name);
         return;
     }
     bool file = g_file_test(path, G_FILE_TEST_IS_REGULAR);
-    VaultType type = type_at(path);
+    VaultType type = vault_type_at(path);
     if (type == VAULT_UNKNOWN) {
         g_autofree char *shown = home_relative(path);
         g_autofree char *body = g_strdup_printf(
@@ -261,7 +492,7 @@ bool vaults_add_files(GSList *files)
     bool any = false;
     for (GSList *l = files; l; l = l->next) {
         g_autofree char *path = g_file_get_path(l->data);
-        if (path && type_at(path) != VAULT_UNKNOWN) {
+        if (path && vault_type_at(path) != VAULT_UNKNOWN) {
             vaults_add_path(path);
             any = true;
         }
@@ -274,7 +505,7 @@ bool vaults_mounted(char **names)
     g_autoptr(GString) s = g_string_new(NULL);
     for (guint i = 0; i < g_list_model_get_n_items(vaults()); i++) {
         g_autoptr(TfVault) tv = g_list_model_get_item(vaults(), i);
-        if (tv->mount)
+        if (vault_is_out(tv))
             g_string_append_printf(s, "%s“%s”", s->len ? ", " : "", tv->name);
     }
     if (names)
@@ -348,6 +579,7 @@ typedef struct {
     gpointer       data;
     Vault         *vault;
     Mount         *mount;
+    GPtrArray     *opened;          /* only while locking */
     char          *folder;
     gint64         mounted_since;   /* 0 unless it was */
     GError        *error, *key_error;
@@ -494,10 +726,19 @@ static void unlock_done(gpointer data)
             tv->has_saved_key = true;
             vaults_save();
         }
+    } else {
+        vault_release(tv);
     }
     job_end(j);
     if (tv->vault && tv->mount_on_unlock && settings.allow_mount && !tv->busy)
         tf_vault_mount(tv, mount_after_unlock, NULL);
+}
+
+static void unlock_refused(Job *j)
+{
+    if (j->func)
+        j->func(j->tv, j->error, j->data);
+    job_free(j);
 }
 
 static void unlock(Job *j)
@@ -510,9 +751,11 @@ static void unlock(Job *j)
         g_set_error_literal(&j->error, G_IO_ERROR, G_IO_ERROR_BUSY,
                             "The files of this vault are being worked on. Unlock it when "
                             "that is done.");
-        if (j->func)
-            j->func(j->tv, j->error, j->data);
-        job_free(j);
+        unlock_refused(j);
+        return;
+    }
+    if (!vault_claim(j->tv, &j->error)) {
+        unlock_refused(j);
         return;
     }
     j->save_key = j->save_key && settings.allow_saved_keys;
@@ -561,6 +804,8 @@ static void job_takes_mount(Job *j)
 
 static bool unmount_job(Job *j)
 {
+    if (j->opened && !opened_end(j->opened, j->how & LOCK_FORCE, &j->error))
+        return false;
     if (j->mount && !mount_free(j->mount, j->how & LOCK_FORCE, &j->error))
         return false;
     j->mount = NULL;
@@ -633,6 +878,8 @@ static void pack_run(gpointer data)
 
 static void pack_done(gpointer data)
 {
+    g_autoptr(TfVault) tv = g_object_ref(((Job *)data)->tv);
+    vault_release(tv);
     job_end(data);
 }
 
@@ -645,15 +892,20 @@ static void lock_done(gpointer data)
         tf_files_forget(tv->vault);
         g_clear_pointer(&tv->vault, vault_unref);
     }
+    opened_return(tv, j->opened, false);
     tv->mount = j->mount;
     if (!tv->mount)
         traces_remove(j->folder, j->mounted_since, false);
-    if (tv->vault || j->unfinished) {
+    if (tv->vault) {
+        job_end(j);
+    } else if (j->unfinished) {
+        vault_release(tv);
         job_end(j);
     } else if (tv->packed) {
         j->repair = tv->repair;
         job_run(j, "Packing", pack_run, pack_done);
     } else {
+        vault_release(tv);
         job_end(j);
         repair_after_lock(tv);
     }
@@ -663,12 +915,17 @@ void vaults_recover(void)
 {
     for (guint i = 0; i < g_list_model_get_n_items(vaults()); i++) {
         g_autoptr(TfVault) tv = g_list_model_get_item(vaults(), i);
-        /* One that is being unlocked takes care of it by itself. */
-        PackedState state = tv->packed && !tv->busy && !tv->vault
-                                ? packed_state(tv->id, tv->type) : PACKED_NOTHING;
-        if (state == PACKED_WAITING)
+        /* One that is being unlocked takes care of it by itself, and so does another TuxFS
+         * that has it open. */
+        if (!tv->packed || tv->busy || tv->vault || !vault_claim(tv, NULL))
+            continue;
+        const PackedState state = packed_state(tv->id, tv->type);
+        if (state == PACKED_WAITING) {
             job_run(job_new(tv, recovered, NULL), "Packing", pack_run, pack_done);
-        else if (state == PACKED_UNFINISHED)
+            continue;
+        }
+        vault_release(tv);
+        if (state == PACKED_UNFINISHED)
             toast("“%s” has changes that are not in its file yet. Unlock it once to "
                   "complete them.", tv->name);
     }
@@ -682,6 +939,7 @@ void tf_vault_lock(TfVault *tv, LockFlags flags, VaultFunc func, gpointer data)
     Job *j = job_new(tv, func, data);
     j->how = flags;
     j->vault = tv->vault;
+    j->opened = opened_take(tv);
     job_takes_mount(j);
     job_run(j, NULL, lock_run, lock_done);
 }
@@ -713,32 +971,36 @@ static void mount_lost(Mount *m, gpointer data)
     g_idle_add(mount_lost_idle, g_object_ref(data));
 }
 
-static char *choose_folder(TfVault *tv)
+char *mount_base(void)
 {
-    if (tv->mount_point && *tv->mount_point)
-        return g_strdup(tv->mount_point);
-    g_autofree char *base =
-        *settings.mount_dir
-            ? g_strdup(settings.mount_dir)
-            : g_build_filename(g_get_home_dir(), "Vaults", NULL);
-    g_autofree char *name = g_strdelimit(g_strdup(tv->name), "/", '-');
+    return *settings.mount_dir ? g_strdup(settings.mount_dir)
+                               : g_build_filename(g_get_home_dir(), "Vaults", NULL);
+}
+
+/* An empty mounted vault looks like an empty folder, but is not. */
+char *mount_place(const char *base, const char *name)
+{
+    g_autofree char *plain = g_strdelimit(g_strdup(name), "/", '-');
     for (int n = 1;; n++) {
-        char *p = n == 1 ? g_build_filename(base, name, NULL)
-                         : g_strdup_printf("%s/%s %d", base, name, n);
+        char *p = n == 1 ? g_build_filename(base, plain, NULL)
+                         : g_strdup_printf("%s/%s %d", base, plain, n);
         GDir *d = g_dir_open(p, 0, NULL);
-        bool usable = d ? !g_dir_read_name(d)
-                        : !g_file_test(p, G_FILE_TEST_EXISTS);
+        const bool usable = (d ? !g_dir_read_name(d) : !g_file_test(p, G_FILE_TEST_EXISTS)) &&
+                            !mount_in_way(p);
         if (d)
             g_dir_close(d);
-        /* An empty mounted vault looks usable, but is not. */
-        for (guint i = 0; usable && i < g_list_model_get_n_items(vaults()); i++) {
-            g_autoptr(TfVault) o = g_list_model_get_item(vaults(), i);
-            usable = !o->mount || !g_str_equal(mount_folder(o->mount), p);
-        }
         if (usable || n > 99)
             return p;
         g_free(p);
     }
+}
+
+static char *choose_folder(TfVault *tv)
+{
+    if (tv->mount_point && *tv->mount_point)
+        return g_strdup(tv->mount_point);
+    g_autofree char *base = mount_base();
+    return mount_place(base, tv->name);
 }
 
 static void mount_run(gpointer data)
@@ -788,6 +1050,7 @@ void vaults_lock_all_now(void)
     for (guint i = 0; i < g_list_model_get_n_items(vaults()); i++) {
         g_autoptr(TfVault) tv = g_list_model_get_item(vaults(), i);
         /* A job in progress owns the vault; let it finish. */
+        vault_stop_waiting(tv);
         while (tv->busy)
             g_main_context_iteration(NULL, TRUE);
         if (tv->mount) {
@@ -797,6 +1060,9 @@ void vaults_lock_all_now(void)
             traces_remove(folder, since, true);
         }
         tv->mount = NULL;
+        GPtrArray *opened = opened_take(tv);
+        opened_end(opened, true, NULL);
+        opened_return(tv, opened, true);
         bool was_open = tv->vault != NULL, unfinished = false;
         if (tv->vault) {
             int r = vault_lock(tv->vault);

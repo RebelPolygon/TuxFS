@@ -4,6 +4,9 @@
 #include <string.h>
 
 #include "ui.h"
+#ifdef GDK_WINDOWING_WAYLAND
+#include <gdk/wayland/gdkwayland.h>
+#endif
 
 int scaled(int px)
 {
@@ -37,6 +40,28 @@ void name_widget(GtkWidget *w, const char *name)
 {
     gtk_accessible_update_property(GTK_ACCESSIBLE(w), GTK_ACCESSIBLE_PROPERTY_LABEL,
                                    name, -1);
+}
+
+#ifdef GDK_WINDOWING_WAYLAND
+/* GTK takes the name of the program when it makes the window, which can be too little. */
+static void window_mapped(GtkWidget *w, gpointer data)
+{
+    GdkSurface *s = gtk_native_get_surface(GTK_NATIVE(w));
+    g_autoptr(GBytes) png = g_resources_lookup_data(
+        "/org/tuxfs/TuxFS/icons/128x128/apps/org.tuxfs.TuxFS.png", 0, NULL);
+    gsize len;
+    const void *data_of = png ? g_bytes_get_data(png, &len) : NULL;
+    if (data_of && GDK_IS_WAYLAND_TOPLEVEL(s))
+        gdk_wayland_toplevel_set_application_id(GDK_WAYLAND_TOPLEVEL(s),
+                                                app_window_id(data_of, len));
+}
+#endif
+
+void window_with_icon(GtkWidget *window)
+{
+#ifdef GDK_WINDOWING_WAYLAND
+    g_signal_connect_after(window, "map", G_CALLBACK(window_mapped), NULL);
+#endif
 }
 
 /* Icons only decorate: whatever they are on has a name. */
@@ -341,6 +366,7 @@ GtkWindow *dialog_show(GtkWidget *parent, const char *title, const char *body,
     d->data = data;
     d->response = -1;
     g_object_set_data_full(G_OBJECT(win), "dialog", d, g_free);
+    window_with_icon(win);
     gtk_widget_add_css_class(win, "tuxfs");
     gtk_widget_add_css_class(win, "dialog");
     gtk_window_set_modal(d->win, TRUE);

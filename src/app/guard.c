@@ -50,12 +50,11 @@ static G_GNUC_PRINTF(2, 3) void still_open(TfVault *tv, const char *fmt, ...)
 static void locked(TfVault *tv, GError *error, gpointer data)
 {
     Locking *l = data;
-    if (g_error_matches(error, G_IO_ERROR, G_IO_ERROR_BUSY) && tv->mount) {
+    if (g_error_matches(error, G_IO_ERROR, G_IO_ERROR_BUSY) && vault_is_out(tv)) {
         /* Pulling the folder away could destroy somebody's unsaved work. */
         if (!tv->told) {
-            g_auto(GStrv) users = mount_users(tv->mount);
-            g_autofree char *names = g_strjoinv(", ", users);
-            still_open(tv, "“%s” is still open because %s uses its folder.", tv->name,
+            g_autofree char *names = vault_users(tv);
+            still_open(tv, "“%s” is still open because %s uses files of it.", tv->name,
                        *names ? names : "another program");
         }
     } else if (g_error_matches(error, VAULT_ERROR, VAULT_ERROR_UNWRITTEN)) {

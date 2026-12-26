@@ -82,6 +82,10 @@ void MainWindow::makeActions()
         if (Page *p = current(); p && p->vault)
             vault_act(p->tv, "lock");
     });
+    mount = act("mount", "Mount as a folder", "", [this] {
+        if (Page *p = current(); p && p->vault)
+            vault_act(p->tv, "open-folder");
+    });
     lock_all = act("system-lock-screen", "Lock all vaults", "Ctrl+Shift+L",
                    [] { leave_all(LEAVE_STAY); });
     create = act("add", "Create a new vault…", "Ctrl+N",
@@ -111,7 +115,7 @@ void MainWindow::makeActions()
     full = check("fullscreen", "Full screen", "F11", [this] { toggleFullScreen(); });
     close_tab = act("tab-close", "Close tab", "Ctrl+W", [this] {
         if (Page *p = current())
-            p->leave();
+            p->close();
     });
     const auto step = [this](int by) {
         tabs->setCurrentIndex((tabs->currentIndex() + tabs->count() + by) % tabs->count());
@@ -286,9 +290,10 @@ void MainWindow::showAddMenu(QWidget *at)
 
 void MainWindow::makeToolbar()
 {
-    toolbar = addToolBar("Toolbar");
+    toolbar = new Bar(8, 0);
+    toolbar->setWindowTitle("Toolbar");
+    addToolBar(toolbar);
     toolbar->setMovable(false);
-    toolbar->setContextMenuPolicy(Qt::PreventContextMenu);
     toolbar->toggleViewAction()->setVisible(false);
     location = new LocationBar;
     spacer = new QWidget;
@@ -298,11 +303,30 @@ void MainWindow::makeToolbar()
         const int x = isRightToLeft() ? 0 : b->width() - menu->sizeHint().width();
         menu->popup(b->mapToGlobal(QPoint(x, b->height())));
     });
+    /* What one comes for: putting something in. */
+    add_button = new QToolButton;
+    add_button->setText("Add");
+    add_button->setIcon(icon("add"));
+    add_button->setToolTip("Add files or folders to this vault");
+    add_button->setAccessibleName("Add files");
+    add_button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    add_button->setPopupMode(QToolButton::InstantPopup);
+    auto *add_menu = new QMenu(add_button);
+    add_menu->addActions({commands[IMPORT_FILES], commands[IMPORT_FOLDERS]});
+    add_menu->addSeparator();
+    add_menu->addActions({commands[NEW_FOLDER], commands[NEW_FILE]});
+    add_button->setMenu(add_menu);
+
     toolbar->addActions({commands[BACK], commands[FORWARD], icons, details});
     toolbar->addWidget(spacer);
     toolbar->addWidget(location);
-    toolbar->addActions({commands[FIND], lock, main_menu});
-    keys_for_buttons(toolbar);
+    auto *gap = new QWidget;
+    gap->setFixedWidth(6);
+    toolbar->addWidget(gap);
+    toolbar->addWidget(add_button);
+    add_button->setAutoRaise(false);
+    toolbar->addActions({commands[FIND], mount, lock, main_menu});
+    toolbar->finish();
 }
 
 /* It begins where the files do, unless the buttons before it need more space. */
@@ -324,15 +348,6 @@ QList<Page *> MainWindow::pages(TfVault *tv) const
     for (int i = 0; i < tabs->count(); i++)
         if (!tv || page(i)->tv == tv)
             found << page(i);
-    return found;
-}
-
-FolderPage *MainWindow::folderOf(TfVault *tv, const QByteArray &dir) const
-{
-    FolderPage *found = nullptr;
-    for (Page *p : pages(tv))
-        if (auto *f = dynamic_cast<FolderPage *>(p); f && (!found || f->path == dir))
-            found = f;
     return found;
 }
 
@@ -405,6 +420,20 @@ void MainWindow::replace(Page *old, Page *now)
     Dialog::dismiss(old);
     dispose(old);
     something_to_lose();
+}
+
+/* The folder stays as it is meanwhile, so nothing has to be read or drawn anew when it comes
+ * back. */
+void MainWindow::cover(FolderPage *files, Viewer *v)
+{
+    const int i = tabs->indexOf(files);
+    v->under = files;
+    setUpdatesEnabled(false);
+    insert(v, i);
+    if (tabs->currentWidget() == files)
+        bring(v);
+    tabs->removeTab(tabs->indexOf(files));
+    setUpdatesEnabled(true);
 }
 
 void MainWindow::remove(Page *p)
@@ -493,6 +522,11 @@ void MainWindow::showCurrent()
     details->setEnabled(files);
     icons->setChecked(files && settings.grid);
     details->setChecked(files && !settings.grid);
+    add_button->setEnabled(p->can(IMPORT_FILES));
+    mount->setVisible(settings.allow_mount);
+    mount->setEnabled(p->vault);
+    mount->setText(p->tv && p->tv->mount ? "Open the mounted folder" : "Mount as a folder");
+    mount->setToolTip(mount->text());
     lock->setEnabled(p->vault);
     lock_all->setEnabled(vaults_open_count());
     vault_menu->setTitle(p->tv ? literal(QStringLiteral("“%1”").arg(p->tv->name))
@@ -518,10 +552,10 @@ void MainWindow::tabMenu(const QPoint &at)
         item("tab-close-other", "Close the other tabs", [this, p] {
             for (Page *other : pages(nullptr))
                 if (p && other != p)
-                    other->leave();
+                    other->close();
         });
     if (p)
-        item("tab-close", "Close tab", [p] { if (p) p->leave(); });
+        item("tab-close", "Close tab", [p] { if (p) p->close(); });
     m->popup(tabs->tabBar()->mapToGlobal(at));
 }
 
@@ -534,7 +568,7 @@ void MainWindow::toast(const QString &text)
     const QWidget *in = bubble->parentWidget();
     const int most = qMin(in->width() - 40, 64 * fontMetrics().averageCharWidth());
     bubble->setText(text);
-    bubble->setFixedWidth(qMin(most, fontMetrics().horizontalAdvance(text) + 40));
+    bubble->setFixedWidth(qMin(most, fontMetrics().horizontalAdvance(text) + 48));
     bubble->adjustSize();
     bubble->move((in->width() - bubble->width()) / 2, in->height() - bubble->height() - 48);
     bubble->show();
@@ -542,6 +576,12 @@ void MainWindow::toast(const QString &text)
     bubble_timer.start(3000 + 40 * int(text.size()));
     QAccessibleEvent told(bubble, QAccessible::Alert);
     QAccessible::updateAccessibility(&told);
+}
+
+void MainWindow::openedByMouse()
+{
+    opened.start();
+    opened_at = QCursor::pos();
 }
 
 void MainWindow::toggleFullScreen()
@@ -565,7 +605,7 @@ void MainWindow::escape()
     else if (isFullScreen())
         toggleFullScreen();
     else if (p && !p->escape() && p->kind == Page::File)
-        p->leave();
+        p->run(BACK);
     showCurrent();
 }
 
@@ -631,10 +671,33 @@ void MainWindow::resizeEvent(QResizeEvent *e)
 /* For all of the program. */
 bool MainWindow::eventFilter(QObject *o, QEvent *e)
 {
+    if (e->type() == QEvent::MouseButtonPress || e->type() == QEvent::MouseButtonDblClick) {
+        const QPoint at = static_cast<QMouseEvent *>(e)->globalPosition().toPoint();
+        const bool again = opened.isValid() &&
+                           opened.elapsed() < QApplication::doubleClickInterval() &&
+                           (at - opened_at).manhattanLength() < 8;
+        if (again || !o->isWindowType())
+            swallowing = again;
+        if (again)
+            return true;
+    } else if (e->type() == QEvent::MouseButtonRelease && swallowing) {
+        return true;
+    }
     switch (e->type()) {
     case QEvent::KeyPress:
+        switch (static_cast<QKeyEvent *>(e)->key()) {
+        case Qt::Key_Tab: case Qt::Key_Backtab: case Qt::Key_Up: case Qt::Key_Down:
+        case Qt::Key_Left: case Qt::Key_Right: case Qt::Key_Home: case Qt::Key_End:
+        case Qt::Key_PageUp: case Qt::Key_PageDown:
+            set_by_keyboard(true);
+        }
+        guard_input();
+        break;
     case QEvent::MouseButtonPress:
     case QEvent::TouchBegin:
+        set_by_keyboard(false);
+        guard_input();
+        break;
     case QEvent::Wheel:
         guard_input();
         break;
@@ -646,7 +709,7 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
         if (o != tabs->tabBar() || m->button() != Qt::MiddleButton)
             break;
         if (Page *p = page(tabs->tabBar()->tabAt(m->position().toPoint())))
-            p->leave();
+            p->close();
         return true;
     }
     default:
@@ -655,8 +718,24 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
     return false;
 }
 
+/* Its handle is a line, in any style. */
+class ThinHandle : public QSplitterHandle {
+public:
+    using QSplitterHandle::QSplitterHandle;
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter(this).fillRect(rect(), line_colour(palette()));
+    }
+};
+
+class ThinSplitter : public QSplitter {
+protected:
+    QSplitterHandle *createHandle() override { return new ThinHandle(orientation(), this); }
+};
+
 MainWindow::MainWindow()
-    : tabs(new QTabWidget), splitter(new QSplitter), below(new QWidget), bubble(new QLabel)
+    : tabs(new QTabWidget), splitter(new ThinSplitter), below(new QWidget), bubble(new QLabel)
 {
     win = this;
     setWindowTitle("TuxFS");
@@ -673,11 +752,12 @@ MainWindow::MainWindow()
     tabs->setTabBarAutoHide(true);
     tabs->setElideMode(Qt::ElideMiddle);
     tabs->tabBar()->setExpanding(false);
+    tabs->tabBar()->setSelectionBehaviorOnRemove(QTabBar::SelectPreviousTab);
     tabs->tabBar()->setAcceptDrops(true);
     tabs->tabBar()->setChangeCurrentOnDrag(true);   /* to drop files in another one */
     tabs->tabBar()->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(tabs, &QTabWidget::currentChanged, this, [this] { tabChanged(); });
-    connect(tabs, &QTabWidget::tabCloseRequested, this, [this](int i) { page(i)->leave(); });
+    connect(tabs, &QTabWidget::tabCloseRequested, this, [this](int i) { page(i)->close(); });
     connect(tabs, &QTabWidget::tabBarDoubleClicked, this, [this](int i) {
         if (Page *p = current(); i < 0 && p && p->can(NEW_TAB))
             p->run(NEW_TAB);
@@ -704,7 +784,14 @@ MainWindow::MainWindow()
         settings.qt_list_width = panel->width();
         alignLocation();
     });
-    setCentralWidget(splitter);
+    auto *centre = new QWidget;
+    auto *rows = new QVBoxLayout(centre);
+    rows->setContentsMargins(0, 0, 0, 0);
+    rows->setSpacing(0);
+    if (style()->name() != "breeze")            /* it draws one itself */
+        rows->addWidget(new Line(Qt::Horizontal));
+    rows->addWidget(splitter, 1);
+    setCentralWidget(centre);
 
     bubble->setParent(right);
     bubble->setObjectName("toast");
@@ -712,8 +799,8 @@ MainWindow::MainWindow()
     bubble->setAlignment(Qt::AlignCenter);
     bubble->setTextFormat(Qt::PlainText);
     bubble->setAttribute(Qt::WA_TransparentForMouseEvents);
-    bubble->setStyleSheet("#toast { background: palette(tool-tip-base); padding: 8px;"
-                          " color: palette(tool-tip-text); border-radius: 6px;"
+    bubble->setStyleSheet("#toast { background: palette(tool-tip-base); padding: 10px 14px;"
+                          " color: palette(tool-tip-text); border-radius: 8px;"
                           " border: 1px solid palette(mid); }");
     bubble->hide();
     bubble_timer.setSingleShot(true);

@@ -1061,6 +1061,8 @@ static void import_chosen(GObject *src, GAsyncResult *res, gpointer data)
         file_dialog_led_to(files->data, true);
     if (files && !ex->closed)
         files_import(ex->tv, files, folder_dir(ex->folder));
+    else if (files)
+        toast("“%s” was locked meanwhile", ex->tv->name);
     g_slist_free_full(files, g_object_unref);
     ex_unref(ex);
 }
@@ -1128,7 +1130,7 @@ static void unknown_answered(int response, unsigned checked, gpointer data)
 /* No viewer, or none that would work here. */
 static void open_elsewhere(Explorer *ex, TfFile *f, const char *why)
 {
-    bool other = settings.allow_open_with && settings.allow_mount;
+    bool other = settings.allow_open_with;
     Unknown *u = g_new(Unknown, 1);
     *u = (Unknown){ex_ref(ex), g_object_ref(f)};
     g_autofree char *title = g_strdup_printf("“%s” cannot be shown here", f->shown);
@@ -1227,7 +1229,9 @@ void explorer_close_viewer(Explorer *ex)
     static guint n;
     g_autofree char *name = g_strdup_printf("old %u", ++n);
     gtk_stack_page_set_name(gtk_stack_get_page(GTK_STACK(ex->page), v->page), name);
-    gtk_stack_set_visible_child(GTK_STACK(ex->page), ex->files);
+    /* At once: there would be nothing to fade from, as the viewer goes right away. */
+    gtk_stack_set_visible_child_full(GTK_STACK(ex->page), "files",
+                                     GTK_STACK_TRANSITION_TYPE_NONE);
     /* Not now: this is mostly called by something in the viewer. */
     g_idle_add(viewer_page_gone, v);
 }
@@ -1491,7 +1495,7 @@ static GMenuModel *context_menu(Explorer *ex)
             }
             g_menu_append_submenu(a, "Open as", G_MENU_MODEL(as));
             g_object_unref(as);
-            if (settings.allow_open_with && settings.allow_mount)
+            if (settings.allow_open_with)
                 menu_add(a, "Open with other program…", "e.open-with", NULL);
         }
         if (one && folder_query(ex->folder))

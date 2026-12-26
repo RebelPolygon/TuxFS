@@ -1,0 +1,128 @@
+/* TuxFS - one without a window, that does what it is told line by line: for tests with
+ * several of them at the same time. Each answer ends with a line that is just ".".
+ * SPDX-License-Identifier: AGPL-3.0-or-later */
+#include <stdio.h>
+#include <stdlib.h>
+
+#include "nofront.h"
+
+static GMainLoop *loop;
+
+static void over(void)
+{
+    puts(".");
+    fflush(stdout);
+}
+
+static TfVault *named(const char *name)
+{
+    for (guint i = 0; i < g_list_model_get_n_items(vaults()); i++) {
+        g_autoptr(TfVault) tv = g_list_model_get_item(vaults(), i);
+        if (g_str_equal(tv->name, name))
+            return tv;              /* the list keeps it alive */
+    }
+    printf("no such vault: %s\n", name);
+    exit(2);
+}
+
+static void done(TfVault *tv, GError *error, gpointer data)
+{
+    puts(error ? error->message : "done");
+    over();
+}
+
+/* As the lists of both front ends do it. */
+static void move(guint from, guint to)
+{
+    g_autoptr(GPtrArray) all = g_ptr_array_new_with_free_func(g_object_unref);
+    for (guint i = 0; i < g_list_model_get_n_items(vaults()); i++)
+        g_ptr_array_add(all, g_list_model_get_item(vaults(), i));
+    g_ptr_array_insert(all, (int)to, g_ptr_array_steal_index(all, from));
+    g_list_store_splice(G_LIST_STORE(vaults()), 0, all->len, all->pdata, all->len);
+    vaults_save();
+}
+
+static void list(void)
+{
+    for (guint i = 0; i < g_list_model_get_n_items(vaults()); i++) {
+        g_autoptr(TfVault) tv = g_list_model_get_item(vaults(), i);
+        puts(tv->name);
+    }
+}
+
+static void setting(const char *key, const char *value)
+{
+    const struct { const char *name; int *number; bool *yes; } all[] = {
+        {"allow_export", NULL, &settings.allow_export},
+        {"ask_to_wipe", NULL, &settings.ask_to_wipe},
+        {"idle_minutes", &settings.idle_minutes, NULL},
+        {"sort_key", &settings.sort_key, NULL},
+        {"volume", &settings.volume, NULL},
+    };
+    for (guint i = 0; i < G_N_ELEMENTS(all); i++) {
+        if (!g_str_equal(all[i].name, key))
+            continue;
+        if (value && all[i].number)
+            *all[i].number = atoi(value);
+        else if (value)
+            *all[i].yes = atoi(value);
+        printf("%d\n", all[i].number ? *all[i].number : *all[i].yes);
+    }
+    if (value) {
+        settings_save();
+        settings_save_now();
+    }
+}
+
+static gboolean told(GIOChannel *in, GIOCondition c, gpointer data)
+{
+    g_autofree char *line = NULL;
+    if (g_io_channel_read_line(in, &line, NULL, NULL, NULL) != G_IO_STATUS_NORMAL) {
+        g_main_loop_quit(loop);
+        return G_SOURCE_REMOVE;
+    }
+    g_auto(GStrv) w = g_strsplit(g_strchomp(line), " ", 3);
+    const char *cmd = w[0], *a = w[1], *b = a ? w[2] : NULL;
+    if (g_str_equal(cmd, "unlock")) {
+        tf_vault_unlock(named(a), "test", false, 0, done, NULL);
+        return G_SOURCE_CONTINUE;
+    }
+    if (g_str_equal(cmd, "lock")) {
+        tf_vault_lock(named(a), 0, done, NULL);
+        return G_SOURCE_CONTINUE;
+    }
+    if (g_str_equal(cmd, "add"))
+        vaults_add_path(a);
+    else if (g_str_equal(cmd, "remove"))
+        vaults_remove(named(a));
+    else if (g_str_equal(cmd, "rename"))
+        vault_rename_to(named(a), b);
+    else if (g_str_equal(cmd, "move"))
+        move((guint)atoi(a), (guint)atoi(b));
+    else if (g_str_equal(cmd, "list"))
+        list();
+    else if (g_str_equal(cmd, "get") || g_str_equal(cmd, "set"))
+        setting(a, b);
+    else if (g_str_equal(cmd, "state"))
+        puts(named(a)->vault ? "open" : "locked");
+    over();
+    return G_SOURCE_CONTINUE;
+}
+
+/* Usage: twintool NAME, by which it is known to the others */
+int main(int argc, char **argv)
+{
+    g_autofree char *id = g_strconcat("org.tuxfs.", argv[1], NULL);
+    app_prepare(id);
+    g_autoptr(GIOChannel) in = g_io_channel_unix_new(0);
+    loop = g_main_loop_new(NULL, FALSE);
+    settings_load();
+    vaults_load();
+    settings_watch();
+    vaults_watch();
+    g_io_add_watch(in, G_IO_IN | G_IO_HUP, told, NULL);
+    over();
+    g_main_loop_run(loop);
+    vaults_lock_all_now();
+    return 0;
+}

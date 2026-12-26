@@ -36,7 +36,7 @@ typedef struct {
     bool  wrap_text;
     int   repeat;                   /* RepeatMode */
     int   volume;                   /* percent */
-    bool  offer_wipe;
+    bool  ask_to_wipe;              /* the originals, after files were imported */
     /* DroidFS's "unsafe features": ways for decrypted data to leave the app */
     bool  allow_export, allow_open_with, allow_mount, allow_saved_keys;
     bool  remove_traces;
@@ -58,10 +58,18 @@ extern Settings settings;
 void  settings_load(void);
 void  settings_save(void);         /* soon */
 void  settings_save_now(void);     /* if that is still to be done */
+void  settings_watch(void);        /* for rules that are changed in another TuxFS */
+void  settings_tell(void);         /* a rule was changed: all that depends on it follows */
 char *config_path(const char *file);    /* in ~/.config/tuxfs */
+/* Around reading and writing a file there, as several TuxFS can run. */
+int   config_lock(void);
+void  config_unlock(int lock);
+void  config_watch(const char *file, void (*changed)(void));
 /* The folder of a portable copy, which keeps its settings to itself, or NULL. */
 const char *portable_home(void);
 char *state_path(void);                 /* ~/.local/share/tuxfs */
+/* A file that only matters while the computer is on. It does not get to the disk. */
+char *run_path(const char *file);
 
 /* ======================================================================== */
 /* util.c                                                                    */
@@ -110,9 +118,13 @@ struct _TfVault {
     char     *mount_point;          /* NULL = the default place */
     /* State */
     Vault    *vault;                /* NULL while locked */
-    Mount    *mount;
+    Mount    *mount;                /* of the whole vault */
+    GPtrArray *opened;              /* see opened.c */
     bool      busy;                 /* being unlocked, locked or mounted */
     bool      told;                 /* the user knows why it could not be locked */
+    guint     claims;               /* see vault_claim() */
+    int       claim;
+    gpointer  handover;
     gint64    since;                /* monotonic time of unlocking */
     /* What takes so long while busy, or NULL, and how much of it is done. The
      * numbers are set by another thread. */
@@ -123,11 +135,19 @@ struct _TfVault {
 GListModel *vaults(void);           /* of TfVault */
 void        vaults_load(void);
 void        vaults_save(void);
+void        vaults_watch(void);     /* for what another TuxFS changes in the list */
 /* Where vaults have their encrypted files, and with mounted, only those of open vaults
  * and the folders they are mounted on. NULL-terminated. */
 char      **vaults_places(bool mounted);
 /* The vault that is mounted there, and in *inner the path within it. */
 TfVault    *vaults_mounted_at(const char *path, char **inner);
+/* Whether other programs can get at something in it. */
+bool        vault_is_out(TfVault *tv);
+char       *vault_users(TfVault *tv);       /* the names of those that do: "mpv, kate" */
+/* Where vaults are mounted unless they have a place of their own, and an unused folder with
+ * this name, or almost, in there; the latter for any thread */
+char       *mount_base(void);
+char       *mount_place(const char *base, const char *name);
 TfVault    *vaults_find_path(const char *path);
 TfVault    *vaults_add(const char *path, VaultType type, bool packed,
                        const char *name);
@@ -161,12 +181,27 @@ void vaults_recover(void);
  * working copy. */
 char *tf_vault_dir(TfVault *tv);
 
+/* Of a folder of the computer, or a vault file. */
+VaultType vault_type_at(const char *path);
 /* Adds the vault at this path and shows it. If there is none, that is said. */
 void vaults_add_path(const char *path);
 /* All vaults among these GFiles. Whether there were any. */
 bool vaults_add_files(GSList *files);
 void vault_forget_key(TfVault *tv);     /* the saved one */
 void vault_rename_to(TfVault *tv, const char *name);
+
+/* ======================================================================== */
+/* claim.c - several TuxFS, and only one of them has a vault open            */
+/* ======================================================================== */
+
+/* For as long as something is done with its files. Can be nested. VAULT_ERROR_IN_USE:
+ * another one has it. */
+bool vault_claim(TfVault *tv, GError **error);
+void vault_release(TfVault *tv);
+/* Asks whether the other one should lock it. If so, it is unlocked here then. */
+void vault_offer_handover(TfVault *tv);
+void vault_hand_over(GVariant *path);       /* the other one was asked to */
+void vault_stop_waiting(TfVault *tv);       /* for the other one */
 
 /* ======================================================================== */
 /* actions.c - what can be done with a vault                                 */
@@ -205,6 +240,21 @@ bool vault_is_there(TfVault *tv);
 void vault_open_folder(TfVault *tv);
 /* The same for a file in it, with a program the user chooses. */
 void vault_open_file(TfVault *tv, const char *path);
+
+/* ======================================================================== */
+/* opened.c - single files that other programs work with                     */
+/* ======================================================================== */
+
+/* The file can be seen in a folder of its own, and the user chooses a program for it. */
+void       opened_add(TfVault *tv, const char *path);
+void       opened_end_all(TfVault *tv);     /* asks if they are in use */
+char      *opened_names(TfVault *tv);       /* “film.mp4”, or "2 files" */
+void       opened_each(TfVault *tv, void (*func)(Mount *m, gpointer data), gpointer data);
+/* For locking: takes them all away from the vault, ends them in a thread, and gives back what
+ * could not be ended. now: see traces_remove() */
+GPtrArray *opened_take(TfVault *tv);
+bool       opened_end(GPtrArray *all, bool force, GError **error);
+void       opened_return(TfVault *tv, GPtrArray *all, bool now);
 
 /* ======================================================================== */
 /* packed.c - vaults in one file; for use in threads                         */
@@ -349,6 +399,22 @@ void traces_remove(const char *folder, gint64 since, bool now);
 void traces_forget(char *const *paths);
 
 /* ======================================================================== */
+/* launcher.c - how the desktop knows this program                           */
+/* ======================================================================== */
+
+/* What starts it, as "Exec" wants it, or NULL if that cannot be relied on: a portable copy
+ * may be on a drive that is not always there. */
+char *app_command(void);
+/* The id that windows need to have on Wayland, so that they get the program's icon. png: the
+ * file with it */
+const char *app_window_id(const void *png, gsize len);
+/* An entry in the applications menu, for an AppImage. */
+bool launcher_possible(void);
+bool launcher_get(void);
+bool launcher_set(bool on, GError **error);
+void launcher_refresh(void);        /* if the AppImage has moved */
+
+/* ======================================================================== */
 /* autostart.c                                                               */
 /* ======================================================================== */
 
@@ -363,10 +429,11 @@ void autostart_refresh(void);       /* if the program has moved */
 
 /* What a front end shows of one, see front_activity_begin(). */
 typedef struct {
-    const char *what;               /* "Copying 3 items" */
+    const char *what;               /* "Importing 3 items", "Importing “film.mkv”" */
     double      part;               /* 0 to 1; -1: it is not known yet how much there is */
-    char       *detail;             /* "3 MB of 10 MB" */
-    char       *file;               /* that is worked on now, or NULL */
+    char       *detail;             /* "1.2 GB of 4.0 GB" */
+    char       *rest;               /* "210 MB/s · 2 minutes left"; "" at first */
+    char       *file;               /* that is worked on now, if there are several; or NULL */
     gpointer    front;              /* for the front end's own use */
 } ActivityView;
 void activity_stop(ActivityView *a);    /* does not wait */
@@ -375,10 +442,11 @@ void activity_stop(ActivityView *a);    /* does not wait */
 void activity_start(OpKind kind, TfVault *from, char *const *paths, TfVault *to,
                     const char *dest, const char *what);
 /* Any other work. It runs in a thread; done comes afterwards in any case, and is
- * the one to free data. optional: it may be ended by activity_yield(). */
+ * the one to free data. optional: it may be ended by activity_yield(). false: it did not
+ * begin, as another TuxFS has the vault, which was said; done does not come then. */
 typedef void (*ActivityWork)(const Progress *p, gpointer data);
 typedef void (*ActivityDone)(bool cancelled, gpointer data);
-void activity_run(TfVault *tv, const char *what, bool optional, ActivityWork work,
+bool activity_run(TfVault *tv, const char *what, bool optional, ActivityWork work,
                   ActivityDone done, gpointer data);
 bool activity_running(TfVault *tv); /* NULL: any */
 /* Whether one waits for the answer to a question. */

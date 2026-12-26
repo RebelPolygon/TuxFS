@@ -144,8 +144,9 @@ void FileModel::change(int pos, int removed, int added)
 /* Where everything is                                                       */
 /* ======================================================================== */
 
-#define PAD         4
-#define SIDE        20              /* space beside the list, to click on the folder itself */
+#define PAD         5
+#define EDGE        10              /* beside the rows */
+#define SIDE        (EDGE + 10)     /* space beside the list, to click on the folder itself */
 #define THUMB_MAX   192
 
 /* For settings.qt_zoom, as icons and in the list. */
@@ -154,8 +155,61 @@ static const int list_sizes[] = {16, 20, 22, 24, 32, 36, 40, 48, 56, 64, 80, 96,
 
 enum { BEFORE, NAME, SIZE, TIME, AFTER, N_SECTIONS };       /* of the header */
 
+/* What is in a column begins, or ends, this far from its edge. So do the titles above. */
+static int inset(int section)
+{
+    return section == NAME ? PAD : section == SIZE ? 16 : 10;
+}
+
+/* Flat in any style, each title right above what belongs to it. */
+class Titles : public QHeaderView {
+public:
+    explicit Titles(QWidget *in) : QHeaderView(Qt::Horizontal, in) { setMouseTracking(true); }
+    QSize sizeHint() const override { return QSize(100, fontMetrics().height() + 18); }
+protected:
+    void paintSection(QPainter *p, const QRect &r, int section) const override
+    {
+        const QColor base = palette().color(QPalette::Base);
+        const QColor text = palette().color(QPalette::Active, QPalette::Text);
+        const int over = logicalIndexAt(viewport()->mapFromGlobal(QCursor::pos()));
+        const bool titled = section >= NAME && section <= TIME, up = sortIndicatorOrder() ==
+                                                                     Qt::AscendingOrder;
+        const QString title = model()->headerData(section, Qt::Horizontal).toString();
+        const int w = fontMetrics().horizontalAdvance(title), in = inset(section);
+        p->fillRect(r, base);
+        p->fillRect(QRect(r.x(), r.bottom(), r.width(), 1), line_colour(palette()));
+        if (!titled)
+            return;
+        if (underMouse() && over == section)
+            draw_row(p, r.adjusted(1, 5, -1, -5), palette(), false, true, true);
+        QRect place(r.x() + in, r.y(), qMin(w + 2, r.width() - 2 * in), r.height());
+        QRect sign(place.right() + 6, r.y(), 10, r.height());
+        if (section == SIZE) {
+            place.moveRight(r.right() - in);
+            sign.moveRight(place.left() - 6);
+        }
+        place = QStyle::visualRect(layoutDirection(), r, place);
+        sign = QStyle::visualRect(layoutDirection(), r, sign);
+        p->setFont(font());
+        p->setPen(mix(text, base, sortIndicatorSection() == section ? 0.95 : 0.65));
+        p->drawText(place, Qt::AlignCenter | Qt::TextSingleLine, title);
+        if (sortIndicatorSection() == section)
+            draw_chevron(p, sign, up ? 0 : 2, mix(text, base, 0.75), 3.5);
+    }
+    void leaveEvent(QEvent *e) override
+    {
+        QHeaderView::leaveEvent(e);
+        viewport()->update();
+    }
+    void mouseMoveEvent(QMouseEvent *e) override
+    {
+        QHeaderView::mouseMoveEvent(e);
+        viewport()->update();
+    }
+};
+
 FileView::FileView(FolderPage *of, FileModel *m)
-    : page(of), model(m), header(new QHeaderView(Qt::Horizontal, this))
+    : page(of), model(m), header(new Titles(this))
 {
     auto *titles = new QStandardItemModel(0, N_SECTIONS, header);
     titles->setHorizontalHeaderLabels({"", "Name", "Size", "Changed", ""});
@@ -167,14 +221,14 @@ FileView::FileView(FolderPage *of, FileModel *m)
     header->setSectionResizeMode(NAME, QHeaderView::Stretch);
     header->setSectionResizeMode(BEFORE, QHeaderView::Fixed);
     header->setSectionResizeMode(AFTER, QHeaderView::Fixed);
-    header->setDefaultAlignment(Qt::AlignLeading | Qt::AlignVCenter);
-    titles->setHeaderData(SIZE, Qt::Horizontal, int(Qt::AlignTrailing | Qt::AlignVCenter),
-                          Qt::TextAlignmentRole);
     const QFontMetrics fm(font());
     header->resizeSection(BEFORE, SIDE);
     header->resizeSection(AFTER, SIDE);
-    header->resizeSection(SIZE, fm.horizontalAdvance("8888.8 MB") + 24);
-    header->resizeSection(TIME, fm.horizontalAdvance("Yesterday, 88:88 MMM") + 16);
+    header->resizeSection(SIZE, fm.horizontalAdvance("8888.8 MB") + 36);
+    header->resizeSection(TIME, fm.horizontalAdvance("Yesterday, 88:88 MMM") + 24);
+    QFont less = small_font(this);
+    less.setWeight(QFont::DemiBold);
+    header->setFont(less);
     connect(header, &QHeaderView::sectionResized, this, [this] { viewport()->update(); });
     connect(header, &QHeaderView::sortIndicatorChanged, this,
             [this](int section, Qt::SortOrder order) { headerClicked(section, order); });
@@ -194,8 +248,11 @@ FileView::FileView(FolderPage *of, FileModel *m)
     connect(&tidy_timer, &QTimer::timeout, this, [this] { tidy(); });
     connect(this, &QListView::activated, this, [this](const QModelIndex &i) {
         const auto mods = QGuiApplication::keyboardModifiers();
-        if (!modified_click)
-            page->activated(i.row(), mods & Qt::ControlModifier);
+        if (modified_click)
+            return;
+        if (QGuiApplication::mouseButtons() || clicking)
+            win->openedByMouse();
+        page->activated(i.row(), mods & Qt::ControlModifier);
     });
     measure();
 }
@@ -228,14 +285,14 @@ void FileView::measure()
     grid = settings.grid;
     icon = (grid ? icon_sizes : list_sizes)[settings.qt_zoom];
     if (grid) {
-        const int wanted = qMax(icon + 6 * PAD, 17 * fm.averageCharWidth());
+        const int wanted = qMax(icon + 8 * PAD, 19 * fm.averageCharWidth());
         columns = qMax(1, width / wanted);
-        size = QSize(width / columns, icon + 2 * fm.height() + 4 * PAD +
+        size = QSize(width / columns, icon + 2 * fm.height() + 6 * PAD +
                                           (settings.details ? small.height() : 0));
     } else {
         const int second = settings.details || two_lines ? small.height() : 0;
         columns = 1;
-        size = QSize(width, qMax(icon + PAD, fm.height() + second + PAD + 2));
+        size = QSize(width, qMax(icon + 10, fm.height() + second + 14));
     }
 }
 
@@ -352,11 +409,11 @@ QRect FileView::inside(int row) const
     if (grid) {
         const Name n = layOut(f);
         const QString more = below(f);
-        const int w = qMax(qMax(icon, n.width), small.horizontalAdvance(more)) + 2 * PAD;
-        const int h = icon + 3 * PAD + int(n.lines.size()) * fm.height() +
+        const int w = qMax(qMax(icon, n.width), small.horizontalAdvance(more)) + 4 * PAD;
+        const int h = icon + 4 * PAD + int(n.lines.size()) * fm.height() +
                       (more.isEmpty() ? 0 : small.height());
         const int wide = qMin(w, r.width() - PAD);
-        return QRect(r.x() + (r.width() - wide) / 2, r.y() + PAD / 2, wide, h);
+        return QRect(r.x() + (r.width() - wide) / 2, r.y() + 1, wide, h);
     }
     const int text = qMax(fm.horizontalAdvance(QString::fromUtf8(f->shown)),
                           small.horizontalAdvance(below(f)));
@@ -589,12 +646,12 @@ void FileView::hideEvent(QHideEvent *e)
 /* Drawing                                                                   */
 /* ======================================================================== */
 
-void FileView::drawIcon(QPainter *p, TfFile *f, const QRect &r, QIcon::Mode mode)
+void FileView::drawIcon(QPainter *p, TfFile *f, const QRect &r)
 {
     const auto *thumb = settings.thumbnails ? (const QImage *)f->thumb : nullptr;
     QPixmap &picture = shown[f].picture;
     if (!thumb) {
-        file_icon(f->kind, QString::fromUtf8(f->shown)).paint(p, r, Qt::AlignCenter, mode);
+        file_icon(f->kind, QString::fromUtf8(f->shown)).paint(p, r, Qt::AlignCenter);
         return;
     }
     if (picture.isNull()) {         /* of the size that is needed, or it would look rough */
@@ -616,13 +673,12 @@ void FileView::drawIcon(QPainter *p, TfFile *f, const QRect &r, QIcon::Mode mode
     p->drawRect(at.adjusted(0, 0, -1, -1));
 }
 
-/* These two give back where the name is. */
-QRect FileView::drawInGrid(QPainter *p, TfFile *f, const QRect &r, const Look &look)
+void FileView::drawInGrid(QPainter *p, TfFile *f, const QRect &r, const Look &look)
 {
     const Name n = layOut(f);
-    const int high = fontMetrics().height(), left = r.x() + (r.width() - n.width) / 2;
-    QRect line(r.x(), r.y() + icon + 2 * PAD, r.width(), high);
-    drawIcon(p, f, QRect(r.x() + (r.width() - icon) / 2, r.y() + PAD, icon, icon), look.mode);
+    const int high = fontMetrics().height();
+    QRect line(r.x(), r.y() + icon + 3 * PAD, r.width(), high);
+    drawIcon(p, f, QRect(r.x() + (r.width() - icon) / 2, r.y() + 2 * PAD, icon, icon));
     p->setPen(look.text);
     p->setFont(font());
     for (const QString &text : n.lines) {
@@ -633,10 +689,9 @@ QRect FileView::drawInGrid(QPainter *p, TfFile *f, const QRect &r, const Look &l
     p->setFont(small_font(this));
     line.setHeight(QFontMetrics(small_font(this)).height());
     p->drawText(line, Qt::AlignCenter | Qt::TextSingleLine, below(f));
-    return QRect(left, r.y() + icon + 2 * PAD, n.width, int(n.lines.size()) * high);
 }
 
-QRect FileView::drawInRow(QPainter *p, TfFile *f, const QRect &r, const Look &look)
+void FileView::drawInRow(QPainter *p, TfFile *f, const QRect &r, const Look &look)
 {
     const QFontMetrics fm(font()), sfm(small_font(this));
     const QString more = below(f);
@@ -648,12 +703,12 @@ QRect FileView::drawInRow(QPainter *p, TfFile *f, const QRect &r, const Look &lo
                                   QRect(r.x() + left, r.y() + down, width, height));
     };
     const auto column = [this, &r, &fm](int section) {
-        return QRect(header->sectionViewportPosition(section) + 8,
+        return QRect(header->sectionViewportPosition(section) + inset(section),
                      r.y() + (r.height() - fm.height()) / 2,
-                     header->sectionSize(section) - 16, fm.height());
+                     header->sectionSize(section) - 2 * inset(section), fm.height());
     };
     const QString line = fm.elidedText(QString::fromUtf8(f->shown), Qt::ElideMiddle, w);
-    drawIcon(p, f, side(SIDE + PAD, (r.height() - icon) / 2, icon, icon), look.mode);
+    drawIcon(p, f, side(SIDE + PAD, (r.height() - icon) / 2, icon, icon));
     p->setFont(font());
     p->setPen(look.text);
     p->drawText(side(x, top, w, fm.height()), lead, line);
@@ -666,43 +721,32 @@ QRect FileView::drawInRow(QPainter *p, TfFile *f, const QRect &r, const Look &lo
     p->setFont(small_font(this));
     p->drawText(side(x, top + fm.height(), w, sfm.height()), lead,
                 sfm.elidedText(more, Qt::ElideMiddle, w));
-    return side(x, top, fm.horizontalAdvance(line), fm.height());
 }
 
-void FileView::drawFile(QPainter *p, const QStyleOptionViewItem &base, int row)
+void FileView::drawFile(QPainter *p, int row)
 {
     TfFile *f = model->at(row);
     const QModelIndex index = model->index(row);
     const QRect r = cell(row);
+    const QRect around = grid ? inside(row) : r.adjusted(EDGE, 1, -EDGE, -1);
     const bool chosen = selectionModel()->isSelected(index) || row == drop_row;
-    QStyleOptionViewItem o = base;
-    Look look;
+    const Look look = {palette().color(QPalette::Active, QPalette::Text),
+                       dimmed(palette().color(QPalette::Active, QPalette::Text),
+                              palette().color(QPalette::Base))};
     seen(f);
-    o.rect = grid ? inside(row) : r.adjusted(SIDE, 0, -SIDE, 0);
-    o.index = index;
-    o.viewItemPosition = QStyleOptionViewItem::OnlyOne;
-    o.showDecorationSelected = true;
-    if (!grid && row % 2) {
-        p->fillRect(r, palette().brush(QPalette::AlternateBase));
-        o.features |= QStyleOptionViewItem::Alternate;
-    }
-    o.state.setFlag(QStyle::State_Selected, chosen);
-    o.state.setFlag(QStyle::State_MouseOver, indexAt(pointer) == index);
-    use_colours(&o);
-    style()->drawPrimitive(QStyle::PE_PanelItemViewItem, &o, p, this);
-
-    look.mode = icon_mode(o.palette, chosen);
-    look.text = o.palette.color(chosen ? QPalette::HighlightedText : QPalette::Text);
-    look.dim = chosen ? look.text : dimmed(look.text, o.palette.color(QPalette::Base));
+    draw_row(p, around, palette(), chosen, indexAt(pointer) == index, isActiveWindow());
     p->save();
     if (f->cut)
         p->setOpacity(0.5);
-    const QRect name = grid ? drawInGrid(p, f, r, look) : drawInRow(p, f, r, look);
+    if (grid)
+        drawInGrid(p, f, r, look);
+    else
+        drawInRow(p, f, r, look);
     p->restore();
-    if (index == currentIndex() && hasFocus()) {
+    if (index == currentIndex() && hasFocus() && by_keyboard()) {
         QStyleOptionFocusRect focus;
         focus.initFrom(this);
-        focus.rect = name;
+        focus.rect = around;
         focus.state |= QStyle::State_KeyboardFocusChange | QStyle::State_Item |
                        QStyle::State_HasFocus;
         focus.backgroundColor = palette().color(chosen ? QPalette::Highlight : QPalette::Base);
@@ -713,14 +757,12 @@ void FileView::drawFile(QPainter *p, const QStyleOptionViewItem &base, int row)
 void FileView::paintEvent(QPaintEvent *e)
 {
     QPainter p(viewport());
-    QStyleOptionViewItem base;
     const int from = e->rect().top() + verticalOffset() - PAD;
     const int first = qMax(0, from / size.height()) * columns;
     const int last = qMin(count(), ((from + e->rect().height()) / size.height() + 1) * columns);
-    initViewItemOption(&base);
     for (int row = first; row < last; row++)
         if (e->region().intersects(cell(row)))
-            drawFile(&p, base, row);
+            drawFile(&p, row);
     if (band.isValid()) {
         QStyleOptionRubberBand o;
         o.initFrom(this);
@@ -783,8 +825,9 @@ void FileView::mouseReleaseEvent(QMouseEvent *e)
     }
     /* Where one click opens files, some more keys mean that they are to be selected. */
     modified_click = e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier);
+    clicking = true;
     QAbstractItemView::mouseReleaseEvent(e);
-    modified_click = false;
+    clicking = modified_click = false;
 }
 
 void FileView::mouseDoubleClickEvent(QMouseEvent *e)

@@ -371,16 +371,16 @@ public:
     ImagePage(FolderPage *from, const char *path);
     bool can(Command what) const override;
     void run(Command what) override;
-    void leave() override { move(0); }
 protected:
+    void settle(Func then) override;
     void showEvent(QShowEvent *e) override;
     void hideEvent(QHideEvent *e) override;
     void resizeEvent(QResizeEvent *e) override;
 private:
     std::shared_ptr<Picture> get(const QByteArray &path);
     void show();
-    void goTo(int at);
-    void move(int step);                        /* 0: leaves the viewer */
+    void showAt(int at);
+    void move(int step);
     void goOn(int step);
     void turn(int quarters);
     void saveTurned(Func then);
@@ -403,7 +403,7 @@ private:
 };
 
 ImagePage::ImagePage(FolderPage *files, const char *p)
-    : StageViewer(files, FILE_IMAGE, p), picture(new ImageStage), count(new QLabel)
+    : StageViewer(files->tv, FILE_IMAGE, p), picture(new ImageStage), count(new QLabel)
 {
     g_autoptr(GPtrArray) others = files->playlist(FILE_IMAGE);
     for (guint i = 0; i < others->len; i++)
@@ -435,7 +435,7 @@ ImagePage::ImagePage(FolderPage *files, const char *p)
     if (!vault_read_only(vault))
         bar->addAction(win->action(REMOVE));
     bar->addAction(act("fullscreen", "Full screen", "F", [] { win->toggleFullScreen(); }));
-    keys_for_buttons(bar);
+    bar->finish();
 
     spinner = new Spinner(36, picture);
     problem = text_label({}, true);
@@ -573,7 +573,7 @@ void ImagePage::hideEvent(QHideEvent *e)
 
 /* ---- going around ---------------------------------------------------------------------- */
 
-void ImagePage::goTo(int to)
+void ImagePage::showAt(int to)
 {
     at = to;
     path = list[to];
@@ -585,28 +585,32 @@ void ImagePage::goTo(int to)
 void ImagePage::goOn(int step)
 {
     const int n = int(list.size());
-    if (step)
-        goTo((at + n + step) % n);
-    else
-        StageViewer::leave();
+    showAt((at + n + step) % n);
 }
 
-/* Goes elsewhere, but asks first if the picture was turned. */
 void ImagePage::move(int step)
 {
-    if (saving || (step && list.size() < 2))
+    if (list.size() > 1)
+        settle([this, step] { goOn(step); });
+}
+
+/* It may have been turned. */
+void ImagePage::settle(Func then)
+{
+    if (saving)
         return;
     if (!worthSaving()) {
-        goOn(step);
+        then();
         return;
     }
+    win->bring(this);
     ask(this, "Keep the picture turned?", "It was turned, but that is not saved yet.",
-        {"Cancel", "Don't save", "Save"}, Dialog::Plain, [this, step](int response) {
+        {"Cancel", "Don't save", "Save"}, Dialog::Plain, [this, then](int response) {
             if (response == 1) {
                 picture->quarters = 0;
-                goOn(step);
+                then();
             } else if (response == 2) {
-                saveTurned([this, step] { goOn(step); });
+                saveTurned(then);
             }
         });
 }
@@ -688,9 +692,9 @@ void ImagePage::remove(const QByteArray &which)
     list.removeAt(i);
     loaded.remove(which);
     if (list.isEmpty())
-        StageViewer::leave();
+        giveUp();
     else if (i == at)
-        goTo(i % int(list.size()));
+        showAt(i % int(list.size()));
     else if (i < at)
         at--;
 }
@@ -749,7 +753,7 @@ void ImagePage::run(Command what)
     }
 }
 
-Page *image_page(FolderPage *from, const char *path)
+Viewer *image_page(FolderPage *from, const char *path)
 {
     return new ImagePage(from, path);
 }

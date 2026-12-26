@@ -62,7 +62,7 @@ static const struct {
     const char *own, *themed;
 } icon_names[] = {
     {"add", "list-add"}, {"archive", "package-x-generic"}, {"audio", "audio-x-generic"},
-    {"back", "go-previous"}, {"check", "dialog-ok-apply"}, {"close", "dialog-close"},
+    {"back", "go-previous"}, {"check", "dialog-ok-apply"}, {"close", ""},
     {"delete", "edit-delete"}, {"down", "go-down"}, {"eye", "password-show-on"},
     {"eye-off", "password-show-off"}, {"file", "application-octet-stream"},
     {"fit", "zoom-fit-best"}, {"folder", "folder"}, {"forward", "go-next"},
@@ -137,10 +137,13 @@ static QPixmap eye(int side, const QColor &c, bool crossed)
 
 QPixmap OwnIcon::draw(QSize size, QIcon::Mode mode) const
 {
-    const int side = qMin(size.width(), size.height());
+    return glyph(name, qMin(size.width(), size.height()), colour(mode));
+}
+
+QPixmap glyph(const QByteArray &name, int side, const QColor &c)
+{
     const bool mirrored = QGuiApplication::isRightToLeft() &&
                           (name == "back" || name == "forward" || name == "sidebar");
-    const QColor c = colour(mode);
     if (name.startsWith("eye"))
         return eye(side, c, name != "eye");
     const QString key = QStringLiteral("tuxfs %1 %2 %3 %4").arg(name).arg(side).arg(c.name())
@@ -170,23 +173,10 @@ QPixmap OwnIcon::draw(QSize size, QIcon::Mode mode) const
 QIcon icon(const char *name)
 {
     for (const auto &i : icon_names)
-        if (g_str_equal(i.own, name))
-            return QIcon::hasThemeIcon(i.themed) ? QIcon::fromTheme(i.themed)
-                                                 : QIcon(new OwnIcon(name));
+        if (g_str_equal(i.own, name))   /* some themes have a red ball for closing */
+            return *i.themed && QIcon::hasThemeIcon(i.themed) ? QIcon::fromTheme(i.themed)
+                                                              : QIcon(new OwnIcon(name));
     return QIcon::fromTheme(name);              /* it can do without */
-}
-
-void use_colours(QStyleOptionViewItem *o)
-{
-    o->palette.setCurrentColorGroup(o->state & QStyle::State_Active ? QPalette::Active
-                                                                    : QPalette::Inactive);
-}
-
-QIcon::Mode icon_mode(const QPalette &p, bool selected)
-{
-    const QPalette::ColorRole text = QPalette::HighlightedText;
-    return selected && p.color(text) == p.color(QPalette::Active, text) ? QIcon::Selected
-                                                                        : QIcon::Normal;
 }
 
 QIcon file_icon(FileKind kind, const QString &name)
@@ -300,6 +290,18 @@ void set_keys(QAction *a, const char *keys)
     a->setToolTip(tip);
 }
 
+static bool last_was_key;
+
+bool by_keyboard()
+{
+    return last_was_key;
+}
+
+void set_by_keyboard(bool now)
+{
+    last_was_key = now;
+}
+
 class ButtonKeys : public QObject {
 protected:
     bool eventFilter(QObject *o, QEvent *e) override
@@ -332,7 +334,8 @@ MessageBar::MessageBar(Tone t, const QString &text) : tone(t), label(text_label(
     sign->setPixmap((t == Good ? icon("mount") : t == Warning ? icon("warning")
                                                               : icon("data-error"))
                         .pixmap(QSize(side, side), devicePixelRatioF()));
-    row->setContentsMargins(8, 5, 5, 5);
+    row->setContentsMargins(12, 8, 8, 8);
+    row->setSpacing(10);
     row->addWidget(sign);
     row->addWidget(label, 1);
     label->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -360,12 +363,13 @@ QColor MessageBar::colour() const
 void MessageBar::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
-    QColor c = colour(), back = c;
+    QColor edge = colour(), back = edge;
     back.setAlphaF(0.16f);
+    edge.setAlphaF(0.55f);
     p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(c);
+    p.setPen(edge);
     p.setBrush(back);
-    p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 4, 4);
+    p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 6, 6);
 }
 
 Spinner::Spinner(int size, QWidget *parent) : QWidget(parent)
@@ -395,16 +399,164 @@ void Spinner::paintEvent(QPaintEvent *)
 
 Unfolder::Unfolder(const QString &title)
 {
-    const auto show = [this](bool on) {
-        setArrowType(on ? Qt::DownArrow : isRightToLeft() ? Qt::LeftArrow : Qt::RightArrow);
-    };
     setText(title);
-    setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    setAutoRaise(true);
     setCheckable(true);
     setFocusPolicy(Qt::StrongFocus);
-    connect(this, &QToolButton::toggled, this, show);
-    show(false);
+    setAttribute(Qt::WA_Hover);
+    setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+}
+
+QSize Unfolder::sizeHint() const
+{
+    return fontMetrics().size(Qt::TextSingleLine, text()) + QSize(38, 14);
+}
+
+void Unfolder::paintEvent(QPaintEvent *)
+{
+    QPainter p(this);
+    const QColor colour = palette().color(QPalette::Active, QPalette::WindowText);
+    const auto place = [this](int x, int w) {
+        return QStyle::visualRect(layoutDirection(), rect(), QRect(x, 0, w, height()));
+    };
+    draw_row(&p, rect(), palette(), false, underMouse() || isDown(), true);
+    if (hasFocus() && by_keyboard()) {
+        QStyleOptionFocusRect o;
+        o.initFrom(this);
+        o.state |= QStyle::State_KeyboardFocusChange;
+        style()->drawPrimitive(QStyle::PE_FrameFocusRect, &o, &p, this);
+    }
+    draw_chevron(&p, place(6, 14), isChecked() ? 2 : isRightToLeft() ? 3 : 1, colour, 3.5);
+    p.setPen(colour);
+    p.drawText(place(26, width() - 30),
+               int(QStyle::visualAlignment(layoutDirection(), Qt::AlignLeft)) |
+                   Qt::AlignVCenter | Qt::TextSingleLine, text());
+}
+
+Bar::Bar(int around, int at_ends) : margin(around), more(at_ends)
+{
+    setContextMenuPolicy(Qt::PreventContextMenu);
+    fill();
+}
+
+/* Not with its margins: Qt 6.4 mixes up those beside it and those above. */
+void Bar::fill()
+{
+    if (!more)
+        return;
+    auto *w = new QWidget;
+    w->setFixedWidth(more);
+    addWidget(w);
+}
+
+void Bar::finish()
+{
+    fill();
+    keys_for_buttons(this);
+}
+
+/* Qt takes its own margins again whenever something about the style changes. */
+bool Bar::event(QEvent *e)
+{
+    const bool known = QToolBar::event(e);
+    const QMargins wanted(margin, margin, margin, margin);
+    if (e->type() != QEvent::Paint && layout()->contentsMargins() != wanted)
+        layout()->setContentsMargins(wanted);
+    return known;
+}
+
+/* ---- choices --------------------------------------------------------------------------- */
+
+#define CARD_PAD 14
+
+OptionCard::OptionCard(const QString &title, const QString &text) : QRadioButton(title), about(text)
+{
+    QSizePolicy how(QSizePolicy::Expanding, QSizePolicy::Minimum, QSizePolicy::RadioButton);
+    how.setHeightForWidth(true);
+    setSizePolicy(how);
+    setAccessibleDescription(text);
+    setAttribute(Qt::WA_Hover);
+    /* All at the same width, whatever their texts are. */
+    setMinimumWidth(24 * fontMetrics().averageCharWidth());
+}
+
+QRect OptionCard::inside(int w) const
+{
+    const int sign = style()->pixelMetric(QStyle::PM_ExclusiveIndicatorWidth, nullptr, this);
+    return QRect(CARD_PAD + sign + 10, CARD_PAD, w - 2 * CARD_PAD - sign - 10, 10000);
+}
+
+int OptionCard::heightForWidth(int w) const
+{
+    const QRect r = inside(w);
+    return 2 * CARD_PAD + fontMetrics().height() + 4 +
+           QFontMetrics(small_font(this)).boundingRect(r, Qt::TextWordWrap, about).height();
+}
+
+QSize OptionCard::sizeHint() const
+{
+    const int w = 34 * fontMetrics().averageCharWidth();
+    return QSize(w, heightForWidth(w));
+}
+
+void OptionCard::paintEvent(QPaintEvent *)
+{
+    QStylePainter p(this);
+    QStyleOptionButton o;
+    initStyleOption(&o);
+    const QPalette &c = palette();
+    const QColor text = c.color(QPalette::WindowText), ground = c.color(QPalette::Window);
+    const QColor accent = c.color(QPalette::Active, QPalette::Highlight);
+    const bool on = isChecked(), keys = o.state & QStyle::State_HasFocus &&
+                                       o.state & QStyle::State_KeyboardFocusChange;
+    QRect r = inside(width());
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(on || keys ? accent : mix(text, ground, underMouse() ? 0.4 : 0.22),
+                  on || keys ? 1.6 : 1));
+    p.setBrush(on ? mix(accent, ground, 0.14) : mix(text, ground, underMouse() ? 0.07 : 0.03));
+    p.drawRoundedRect(rect().toRectF().adjusted(1, 1, -1, -1), 8, 8);
+
+    const int side = style()->pixelMetric(QStyle::PM_ExclusiveIndicatorWidth, &o, this);
+    const int line = fontMetrics().height();
+    QStyleOptionButton sign = o;
+    sign.state &= ~QStyle::State_HasFocus;
+    sign.rect = QStyle::visualRect(layoutDirection(), rect(),
+                                   QRect(CARD_PAD, r.y() + (line - side) / 2, side, side));
+    p.drawPrimitive(QStyle::PE_IndicatorRadioButton, sign);
+    QFont bold = font();
+    bold.setWeight(QFont::DemiBold);
+    p.setFont(bold);
+    p.setPen(text);
+    const int lead = int(QStyle::visualAlignment(layoutDirection(), Qt::AlignLeft));
+    r = QStyle::visualRect(layoutDirection(), rect(), r);
+    p.drawText(QRect(r.x(), r.y(), r.width(), line), lead | Qt::AlignVCenter,
+               this->text().remove('&'));
+    p.setFont(small_font(this));
+    p.setPen(dimmed(text, ground));
+    p.drawText(QRect(r.x(), r.y() + line + 4, r.width(), height() - line - 2 * CARD_PAD + 6),
+               lead | Qt::AlignTop | Qt::TextWordWrap, about);
+}
+
+LinkButton::LinkButton(const QString &text) : QPushButton(text)
+{
+    setCursor(Qt::PointingHandCursor);
+    setAutoDefault(false);
+    setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+}
+
+QSize LinkButton::sizeHint() const
+{
+    return fontMetrics().size(Qt::TextShowMnemonic, text()) + QSize(16, 10);
+}
+
+void LinkButton::paintEvent(QPaintEvent *)
+{
+    QPainter p(this);
+    QFont f = font();
+    f.setUnderline(underMouse() || hasFocus());
+    p.setFont(f);
+    p.setPen(palette().color(isEnabled() ? QPalette::Active : QPalette::Disabled,
+                             isEnabled() ? QPalette::Link : QPalette::WindowText));
+    p.drawText(rect(), Qt::AlignCenter | Qt::TextShowMnemonic, text());
 }
 
 Expander::Expander(const QString &title, QWidget *contents)
@@ -492,7 +644,8 @@ FindBar::FindBar(const QString &hint, QWidget *w, Find func)
         connect(b, &QToolButton::clicked, this, std::move(press));
         row->addWidget(b);
     };
-    row->setContentsMargins(6, 4, 6, 4);
+    row->setContentsMargins(12, 6, 12, 6);
+    row->setSpacing(6);
     row->addWidget(field, 1);
     row->addWidget(found);
     found->setWordWrap(false);

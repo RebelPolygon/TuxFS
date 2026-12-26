@@ -23,6 +23,26 @@ void front_hide(void)
     win->hide();
 }
 
+void front_progress(int percent)
+{
+    if (win)
+        win->setWindowTitle(percent < 0 ? QStringLiteral("TuxFS")
+                                        : QStringLiteral("%1 % – TuxFS").arg(percent));
+}
+
+bool front_has_focus(void)
+{
+    return QGuiApplication::applicationState() == Qt::ApplicationActive;
+}
+
+void front_settings_changed(void)
+{
+    for (Page *p : win->pages(nullptr))
+        p->settingsChanged();
+    win->showCurrent();
+    prefs_refresh();
+}
+
 void front_toast(const char *text)
 {
     if (win)

@@ -17,13 +17,43 @@ public:
         setCursor(Qt::ArrowCursor);
         setAcceptDrops(true);
         setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        setAttribute(Qt::WA_Hover);
         connect(this, &QToolButton::clicked, this, [this] {
             if (!path.isEmpty())
                 bar->go(path, QGuiApplication::keyboardModifiers() & Qt::ControlModifier);
         });
         QToolButton::show();
     }
+    /* Nothing but the text and a little space, so that the arrows are right between them. */
+    QSize sizeHint() const override
+    {
+        const int sign = icon().isNull() ? 0 : ICON + GAP;
+        return QSize(sign + fontMetrics().size(Qt::TextShowMnemonic, text()).width() + 2 * GAP,
+                     fontMetrics().height() + 8);
+    }
 protected:
+    enum { ICON = 16, GAP = 7 };
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        const int sign = icon().isNull() ? 0 : ICON + GAP;
+        const auto place = [this](int x, int w) {
+            return QStyle::visualRect(layoutDirection(), rect(), QRect(x, 0, w, height()));
+        };
+        draw_row(&p, rect(), palette(), false, underMouse() || isDown(), true);
+        if (hasFocus() && by_keyboard()) {
+            QStyleOptionFocusRect o;
+            o.initFrom(this);
+            o.state |= QStyle::State_KeyboardFocusChange;
+            style()->drawPrimitive(QStyle::PE_FrameFocusRect, &o, &p, this);
+        }
+        if (sign)
+            icon().paint(&p, place(GAP, ICON), Qt::AlignCenter);
+        p.setPen(palette().color(QPalette::Active, QPalette::Text));
+        p.drawText(place(GAP + sign, width() - sign - 2 * GAP + 2),
+                   int(QStyle::visualAlignment(layoutDirection(), Qt::AlignLeft)) |
+                       Qt::AlignVCenter | Qt::TextShowMnemonic, text());
+    }
     void mouseReleaseEvent(QMouseEvent *e) override
     {
         if (e->button() == Qt::MiddleButton && !path.isEmpty())
@@ -77,7 +107,8 @@ void LocationBar::show(Page *p)
 {
     const bool inside = p->kind == Page::Files || p->kind == Page::File;
     const QByteArray now = p->tv ? QByteArray(p->tv->name) + '\n' + p->path + '\n' +
-                                       (!p->tv->vault ? "0" : p->tv->mount ? "2" : "1")
+                                       (!p->tv->vault ? "0" : p->tv->mount ? "2" : "1") +
+                                       p->title().toUtf8()
                                  : QByteArray();
     if (page == p && now == shown)
         return;
@@ -97,7 +128,9 @@ void LocationBar::show(Page *p)
         if (end < 0)
             end = p->path.size();
         const bool file = p->kind == Page::File && end == p->path.size();
-        const QString name = take(display_name(p->path.mid(from, end - from)));
+        /* The title of a file also tells whether something is not saved. */
+        const QString name = file ? p->title()
+                                  : take(display_name(p->path.mid(from, end - from)));
         crumbs << new Crumb(this, p->tv, name, file ? QByteArray() : p->path.left(end));
     }
     if (!crumbs.isEmpty()) {
@@ -111,7 +144,7 @@ void LocationBar::show(Page *p)
 /* What does not fit is left out at the beginning. */
 void LocationBar::arrange()
 {
-    const int gap = 14, pad = 4, h = height() - 6;
+    const int gap = 12, pad = 4, h = height() - 6;
     const int dots = more->sizeHint().width() + gap;
     const auto place = [this](int x, int y, int w, int high) {
         return QStyle::visualRect(layoutDirection(), rect(), QRect(x, y, w, high));
@@ -156,14 +189,10 @@ void LocationBar::paintEvent(QPaintEvent *)
     style()->drawPrimitive(QStyle::PE_PanelLineEdit, &frame, &p, field);
     if (field->isVisible())
         return;
-    const auto side = isRightToLeft() ? QStyle::PE_IndicatorArrowLeft
-                                      : QStyle::PE_IndicatorArrowRight;
-    for (const QRect &r : arrows) {
-        QStyleOption arrow;
-        arrow.initFrom(this);
-        arrow.rect = r.adjusted(2, 2, -2, -2);
-        style()->drawPrimitive(side, &arrow, &p, this);
-    }
+    const QColor colour = mix(palette().color(QPalette::Active, QPalette::Text),
+                              palette().color(QPalette::Base), 0.55);
+    for (const QRect &r : arrows)
+        draw_chevron(&p, r, isRightToLeft() ? 3 : 1, colour, 3.5);
 }
 
 void LocationBar::showMore()
@@ -245,27 +274,19 @@ void LocationBar::entered()
                 ::toast("“%s” cannot be opened: %s", shown_name, error_text(look->result));
                 return;
             }
-            g_autofree char *dir = S_ISDIR(look->st.st_mode) ? g_strdup(name)
-                                                             : vault_path_parent(name);
-            go(dir, false);
-            FolderPage *files = win->folderOf(asked->tv, dir);
-            if (files && !S_ISDIR(look->st.st_mode))
-                folder_show(files->folder, dir, name);
+            g_autofree char *parent = vault_path_parent(name);
+            if (S_ISDIR(look->st.st_mode))
+                asked->goTo(name);
+            else
+                asked->goTo(parent, name);
         });
 }
 
+/* Within the tab that is shown: it is the place of that one that is told here. */
 void LocationBar::go(const QByteArray &dir, bool in_new_tab)
 {
-    if (!page)
-        return;
-    const Ref<TfVault> tv = page->tv;
-    auto *files = dynamic_cast<FolderPage *>(page.data());
-    if (!files && !in_new_tab)
-        files = win->folderOf(tv, dir);
-    if (!files || in_new_tab) {
-        win->openTab(tv, dir, in_new_tab);
-        return;
-    }
-    win->bring(files);
-    files->goAbove(dir);
+    if (page && in_new_tab)
+        win->openTab(page->tv, dir, true);
+    else if (page)
+        page->goTo(dir);
 }

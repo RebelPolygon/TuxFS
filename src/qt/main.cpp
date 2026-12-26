@@ -1,9 +1,8 @@
 /* TuxFS - the Qt front end: start and end of the program, and the desktop's session.
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * The program is a GApplication like the one with GTK, which also shares its id: only one of
- * them runs at a time. But the main loop is Qt's, so what g_application_run() does besides
- * is done here. */
+ * The program is a GApplication like the one with GTK. But the main loop is Qt's, so what
+ * g_application_run() does besides is done here. */
 #include <gio/gunixfdlist.h>
 #include <unistd.h>
 
@@ -51,6 +50,7 @@ static void tf_qt_app_init(TfQtApp *app)
 void front_start(GApplication *app)
 {
     win = new MainWindow;
+    chooser_prepare();
 }
 
 /* ---- the end, and what stands in its way ----------------------------------------------- */
@@ -163,8 +163,11 @@ int main(int argc, char **argv)
     qunsetenv("QT_NO_GLIB");
     if (qEnvironmentVariableIsSet("TUXFS_BUNDLE"))      /* the computer's would not fit */
         QCoreApplication::setLibraryPaths({qEnvironmentVariable("QT_PLUGIN_PATH")});
-    QGuiApplication::setDesktopFileName(app_icon());
+    QFile picture(":/icons/app.png");
+    const QByteArray png = picture.open(QFile::ReadOnly) ? picture.readAll() : QByteArray();
+    QGuiApplication::setDesktopFileName(app_window_id(png.constData(), gsize(png.size())));
     QApplication qt(argc, argv);
+    style_init();
     QApplication::setApplicationName("TuxFS");
     QApplication::setQuitOnLastWindowClosed(false);
     QApplication::setWindowIcon(QIcon::fromTheme(app_icon(), QIcon(":/icons/app.png")));

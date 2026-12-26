@@ -34,6 +34,28 @@ bool front_has_dialogs(void)
     return false;
 }
 
+bool front_has_focus(void)
+{
+    GListModel *windows = gtk_window_get_toplevels();
+    for (guint i = 0; i < g_list_model_get_n_items(windows); i++) {
+        g_autoptr(GtkWindow) w = g_list_model_get_item(windows, i);
+        if (gtk_window_is_active(w))
+            return true;
+    }
+    return false;
+}
+
+void front_settings_changed(void)
+{
+    for (guint i = 0; i < g_list_model_get_n_items(vaults()); i++) {
+        g_autoptr(TfVault) tv = g_list_model_get_item(vaults(), i);
+        Explorer *ex = main_window_explorer(tv);
+        if (ex)
+            explorer_settings_changed(ex);
+    }
+    prefs_refresh();
+}
+
 /* ---- files and folders of this computer ------------------------------------------------ */
 
 typedef struct {

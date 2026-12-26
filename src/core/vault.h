@@ -30,6 +30,7 @@ typedef enum {
     VAULT_ERROR_SINGLE_CLIENT,  /* CryFS volume bound to another client */
     VAULT_ERROR_ROLLED_BACK,    /* CryFS volume is older than last time */
     VAULT_ERROR_UNWRITTEN,      /* changes that cannot be written are in memory */
+    VAULT_ERROR_IN_USE,         /* another program has it open */
 } VaultErrorCode;
 GQuark vault_error_quark(void);
 

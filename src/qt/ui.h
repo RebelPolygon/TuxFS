@@ -30,6 +30,29 @@ class FolderPage;
 typedef std::function<void()> Func;
 
 /* ======================================================================== */
+/* style.cpp                                                                 */
+/* ======================================================================== */
+
+void   style_init();                /* once there is a QApplication */
+QColor mix(const QColor &a, const QColor &b, double part_of_a);
+QColor line_colour(const QPalette &p);
+/* way: 0 is up, 1 right, 2 down, 3 left */
+void   draw_chevron(QPainter *p, const QRectF &in, int way, const QColor &c, double size = 4);
+/* The background of a row or an icon in a list. */
+void   draw_row(QPainter *p, const QRect &r, const QPalette &pal, bool chosen, bool hover,
+                bool active);
+
+/* Between parts of a window. */
+class Line : public QWidget {
+public:
+    explicit Line(Qt::Orientation o);
+protected:
+    void paintEvent(QPaintEvent *) override;
+private:
+    const Qt::Orientation way;
+};
+
+/* ======================================================================== */
 /* widgets.cpp                                                               */
 /* ======================================================================== */
 
@@ -56,11 +79,9 @@ void    in_background(Func work, Func done);
 
 /* From the desktop's theme or, if it has none, one of ours. */
 QIcon   icon(const char *name);
-/* For items: some themes have other colours for what is selected while the window is not
- * active, but Qt does not choose them for us. */
-void        use_colours(QStyleOptionViewItem *o);
-QIcon::Mode icon_mode(const QPalette &p, bool selected);
 QIcon   file_icon(FileKind kind, const QString &name);
+/* One of ours, this many pixels of the screen wide and high. */
+QPixmap glyph(const QByteArray &name, int side, const QColor &c);
 /* For what matters less. */
 QColor  dimmed(const QColor &text, const QColor &background);
 QLabel *text_label(const QString &text = {}, bool dim = false);    /* wraps */
@@ -72,6 +93,21 @@ QString literal(QString text);
 /* keys: with blanks between them, and "_" for those within a name; the first one is told in
  * the tooltip */
 void    set_keys(QAction *a, const char *keys);
+/* Whether somebody goes around with the keyboard, so that it should be seen where it is. */
+bool    by_keyboard();
+void    set_by_keyboard(bool now);
+/* With the same space around it in any style. */
+class Bar : public QToolBar {
+public:
+    Bar(int around, int at_ends);
+    void finish();                              /* after the last button */
+protected:
+    bool event(QEvent *e) override;
+private:
+    void fill();
+    const int margin, more;
+};
+
 /* Lets the Tab key get to the buttons of a bar. Return and the space bar then press the
  * one that has the keyboard, whatever else these are for. */
 void    keys_for_buttons(QWidget *bar);
@@ -108,11 +144,39 @@ private:
 class Unfolder : public QToolButton {
 public:
     explicit Unfolder(const QString &title);
+    QSize sizeHint() const override;
+protected:
+    void paintEvent(QPaintEvent *) override;
 };
 
 class Expander : public QWidget {
 public:
     Expander(const QString &title, QWidget *contents);
+};
+
+/* One of several choices, in a frame and with some words about it. */
+class OptionCard : public QRadioButton {
+public:
+    OptionCard(const QString &title, const QString &about);
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override { return sizeHint(); }
+    bool hasHeightForWidth() const override { return true; }
+    int heightForWidth(int w) const override;
+protected:
+    bool hitButton(const QPoint &at) const override { return rect().contains(at); }
+    void paintEvent(QPaintEvent *) override;
+private:
+    QRect inside(int w) const;                  /* what the text has */
+    const QString about;
+};
+
+/* A button that looks like a link. */
+class LinkButton : public QPushButton {
+public:
+    explicit LinkButton(const QString &text);
+    QSize sizeHint() const override;
+protected:
+    void paintEvent(QPaintEvent *) override;
 };
 
 /* Empties a field and overwrites what it had in memory. */
@@ -183,6 +247,7 @@ public:
     void add(QWidget *w);                       /* below the text */
     void addPicture(const QIcon &sign, int side);       /* at its side */
     void setStandard(int button);
+    void setLetters(int n) { letters = n; }     /* how wide it is with something added */
     void belongTo(const void *whom) { owner = whom; }
     void done(int result) override;
     /* As if those that belong to something had been closed. */
@@ -201,6 +266,7 @@ private:
     Answer       answer;
     const void  *owner = nullptr;
     bool         wide = false;
+    int          letters = 66;
 };
 
 /* owner: what the question belongs to, usually the page that asks it. */
@@ -210,13 +276,21 @@ void ask(const void *owner, const QString &title, const QString &body,
  * initial are selected; -1: all. */
 void ask_name(const void *owner, const QString &title, const QString &initial, int select,
               const QString &ok, std::function<void(const QString &)> func);
+QWidget *parent_window();           /* for dialogs; may not exist */
+
+/* ======================================================================== */
+/* chooser.cpp                                                               */
+/* ======================================================================== */
+
+typedef std::function<void(const QStringList &paths)> PathsFunc;
+
 /* For files and folders of this computer. It starts where the last one led to, which is
  * only known until the program ends. save_as: a name for a new file. No paths: nothing was
  * chosen. */
 void choose_files(QFileDialog::FileMode mode, const QString &title, const QString &accept,
-                  const QStringList &filters,
-                  std::function<void(const QStringList &paths)> func,
-                  const QString &save_as = {});
+                  const QStringList &filters, PathsFunc func, const QString &save_as = {});
+bool choosing();                    /* with a dialog that is not one of ours */
+void chooser_prepare();             /* when the program starts */
 
 /* ======================================================================== */
 /* transfer.cpp - the clipboard, and dragging                                */
@@ -268,8 +342,10 @@ public:
     virtual bool searching() const { return false; }
     /* Whether Escape was of use here. */
     virtual bool escape() { return false; }
-    /* The user closes it: may ask first, then calls MainWindow::remove(). */
-    virtual void leave();
+    /* The user closes its tab. May ask first. */
+    virtual void close();
+    /* This folder is shown in the same tab, and select in it, if it is there. */
+    virtual void goTo(const QByteArray &dir, const QByteArray &select = {}) {}
     /* After a change to what the lists show. */
     virtual void settingsChanged() {}
     virtual void retry(VaultOpenFlags flags) {}     /* see front_retry() */
@@ -280,20 +356,28 @@ public:
     virtual void fullScreenChanged(bool on) {}
 };
 
-/* A page for one file. */
+/* A page for one file. It is in the tab of the folder it was opened from, which comes back
+ * when it is left, or in one of its own. */
 class Viewer : public Page {
 public:
-    Viewer(FolderPage *from, FileKind kind, const char *path);
+    Viewer(TfVault *tv, FileKind kind, const char *path);
+    ~Viewer() override;
     QString title() const override;
     QIcon icon() const override;
-    bool can(Command what) const override { return what == BACK; }
-    void run(Command what) override { if (what == BACK) leave(); }
-    void leave() override;          /* back to the files */
+    bool can(Command what) const override;
+    void run(Command what) override;
+    void close() override;
+    void goTo(const QByteArray &dir, const QByteArray &select = {}) override;
+    void back();                    /* to the files. May ask first. */
+    QPointer<FolderPage> under;     /* the page with the folder, or NULL; belongs to this */
 protected:
+    /* Asks about what would be lost, and calls then unless the user would rather stay. */
+    virtual void settle(Func then) { then(); }
+    /* Back without a question, as there is nothing to be seen any more. */
+    void giveUp();
     /* Something for the bar. Its keys only count while the keyboard is in this page. */
     QAction *act(const char *icon, const QString &text, const char *keys, Func func);
-    QPointer<FolderPage> from;
-    QToolBar *bar;
+    Bar *bar;
 public:
     const FileKind file_kind;
 };
@@ -302,7 +386,7 @@ public:
  * the pointer rests. */
 class StageViewer : public Viewer {
 public:
-    StageViewer(FolderPage *from, FileKind kind, const char *path);
+    StageViewer(TfVault *tv, FileKind kind, const char *path);
     void takeFocus() override { stage->setFocus(); }
     void fullScreenChanged(bool on) override;
 protected:
@@ -314,16 +398,17 @@ protected:
     QWidget *stage = nullptr;
 private:
     void arrange();
-    QWidget *controls = nullptr;
+    QWidget *controls = nullptr, *edge = nullptr;
     bool     at_top = true, full = false, may_hide = true;
     QPoint   pointer;
     QTimer   rest;
 };
 
-Page *image_page(FolderPage *from, const char *path);
-Page *media_page(FolderPage *from, const char *path, bool video);
-Page *pdf_page(FolderPage *from, const char *path);
-Page *text_page(FolderPage *from, const char *path);
+/* from: has the files to flip through */
+Viewer *image_page(FolderPage *from, const char *path);
+Viewer *media_page(FolderPage *from, const char *path, bool video);
+Viewer *pdf_page(FolderPage *from, const char *path);
+Viewer *text_page(FolderPage *from, const char *path);
 Page *locked_page(TfVault *tv);
 Page *welcome_page();
 
@@ -346,7 +431,7 @@ public:
     void sort();                                /* anew, as the settings say */
     void relayout();                            /* icons or a list, and how large */
     void go(const char *dir);
-    void goAbove(const char *dir);              /* as by the location bar */
+    void goTo(const QByteArray &dir, const QByteArray &select = {}) override;
     bool select(const char *path);
     void open(TfFile *f, FileKind as, bool in_new_tab = false);
     /* Regular files of a kind in the order shown, for flipping through them. */
@@ -458,6 +543,8 @@ public:
     void select(TfVault *tv);                   /* shows it, in the tab it has */
     void openTab(TfVault *tv, const char *dir, bool behind);
     void add(Page *page, Page *after, bool behind = false);
+    void cover(FolderPage *files, Viewer *viewer);      /* in the same tab */
+    void replace(Page *old, Page *page);        /* likewise, and deletes the old one */
     void bring(Page *page) { tabs->setCurrentWidget(page); }    /* to the front */
     void remove(Page *page);
     void changed(Page *page);                   /* its title or place */
@@ -465,13 +552,14 @@ public:
     void follow(TfVault *tv);                   /* it was locked or unlocked */
     Page *current() const { return page(tabs->currentIndex()); }
     QList<Page *> pages(TfVault *tv) const;     /* NULL: all */
-    /* The files of a vault, preferably those in dir. NULL if no tab has them. */
-    FolderPage *folderOf(TfVault *tv, const QByteArray &dir) const;
     Page *viewerOf(TfVault *tv, const char *path, FileKind kind) const;
     QAction *action(Command what) const { return commands[what]; }
     void addVaultActions(QMenu *menu, TfVault *tv);
     void addViewMenus(QMenu *to) const { to->addMenu(sort_menu); to->addMenu(show_menu); }
     void toast(const QString &text);
+    /* Something was opened with the mouse. If that was the first click of two, the second one
+     * must not hit what is there now. */
+    void openedByMouse();
     void toggleFullScreen();
     void endFullScreen();                       /* if it was begun here */
     void saveSize();
@@ -492,7 +580,6 @@ private:
     void makeToolbar();
     Page *page(int i) const { return static_cast<Page *>(tabs->widget(i)); }
     void insert(Page *page, int at);
-    void replace(Page *old, Page *page);
     void vaultsChanged();                       /* the list of them */
     void tabChanged();
     void tabMenu(const QPoint &at);
@@ -504,12 +591,13 @@ private:
     QTabWidget  *tabs;
     VaultPanel  *panel;
     QSplitter   *splitter;
-    QToolBar    *toolbar;
+    Bar         *toolbar;
     QWidget     *below, *spacer;                /* for activities; see alignLocation() */
     LocationBar *location;
     QLabel      *bubble;
     QTimer       bubble_timer;
-    QAction     *commands[N_COMMANDS], *lock, *lock_all, *icons, *details, *show_panel,
+    QToolButton *add_button;                    /* for files, in the toolbar */
+    QAction     *commands[N_COMMANDS], *lock, *mount, *lock_all, *icons, *details, *show_panel,
                 *show_menubar, *full, *close_tab, *next_tab, *previous_tab, *edit_path,
                 *create, *add_vault, *add_file, *prefs, *keys, *about, *quit, *main_menu,
                 *sort_by[3], *descending, *folders_first, *thumbnails, *show_details,
@@ -517,6 +605,9 @@ private:
     QMenu       *menu, *sort_menu, *show_menu, *vault_menu;
     bool         full_ours = false;             /* and not by the window manager */
     bool         is_full = false;
+    QElapsedTimer opened;                       /* see openedByMouse() */
+    QPoint       opened_at;
+    bool         swallowing = false;
 };
 extern MainWindow *win;
 
@@ -527,6 +618,7 @@ extern MainWindow *win;
 void add_existing_show();
 void add_file_show();
 void prefs_show();
+void prefs_refresh();                           /* if a setting was changed elsewhere */
 void keys_show();
 void about_show();
 

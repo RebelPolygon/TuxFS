@@ -29,6 +29,8 @@ int        scaled(int px);
 int        dialog_max_height(void);
 /* What a screen reader calls it. */
 void       name_widget(GtkWidget *w, const char *name);
+/* Every window needs this for its icon on Wayland. */
+void       window_with_icon(GtkWidget *window);
 GtkWidget *icon_new(const char *name, int size);
 GtkWidget *icon_button(const char *icon, const char *tooltip,
                        const char *action);
@@ -190,6 +192,7 @@ void        main_window_remember(void);
 void        add_existing_show(void);
 void        add_file_show(void);
 void        prefs_show(void);
+void        prefs_refresh(void);                /* if a setting was changed elsewhere */
 void        keys_show(void);
 /* Shows or hides the list of vaults. */
 void        main_window_toggle_list(void);

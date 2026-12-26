@@ -1,4 +1,5 @@
-/* TuxFS - shows an open vault as a folder to every program of this user.
+/* TuxFS - shows an open vault, or single files of it, as a folder to every program of this
+ * user.
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  * The kernel numbers the files it knows; Node maps such a number to a name in a
@@ -83,6 +84,13 @@ struct Mount {
     uint64_t      next_id;
     /* Held for reading while a path is in use, for writing while names change. */
     GRWLock       names;
+
+    char         *top;              /* the vault's folder that is shown; "": all of it */
+    /* If it is for single files: names in that folder that can be seen, and the programs
+     * that had something open, by their number and with the time they were started. */
+    GHashTable   *only, *users;
+    bool          unknown_user;     /* one in a container, which has no number here */
+    guint         open_files;
 };
 
 /* ======================================================================== */
@@ -183,7 +191,8 @@ static char *node_path(Mount *m, uint64_t id, const char *child)
     }
     g_mutex_unlock(&m->nodes_lock);
     if (path) {
-        char *full = g_strconcat("/", path, NULL);
+        char *full = *path || !*m->top ? g_strconcat(m->top, "/", path, NULL)
+                                       : g_strdup(m->top);
         g_free(path);
         path = full;
     }
@@ -306,6 +315,108 @@ static void node_renamed(Mount *m, uint64_t from_id, const char *from,
 }
 
 /* ======================================================================== */
+/* Single files                                                              */
+/* ======================================================================== */
+
+/* Whether programs may know that there is something with this name. */
+static bool can_see(Mount *m, uint64_t parent, const char *name)
+{
+    if (!m->only || parent != FUSE_ROOT_ID)
+        return true;
+    g_mutex_lock(&m->nodes_lock);
+    const bool yes = g_hash_table_contains(m->only, name);
+    g_mutex_unlock(&m->nodes_lock);
+    return yes;
+}
+
+/* What programs add can be seen from then on: many save to a new file, which then takes the
+ * place of the old one. */
+static void set_seen(Mount *m, uint64_t parent, const char *name, bool seen)
+{
+    if (!m->only || parent != FUSE_ROOT_ID)
+        return;
+    g_mutex_lock(&m->nodes_lock);
+    if (seen)
+        g_hash_table_add(m->only, g_strdup(name));
+    else
+        g_hash_table_remove(m->only, name);
+    g_mutex_unlock(&m->nodes_lock);
+}
+
+/* Services that look into files, or pass them on, and never end. */
+static bool is_service(const char *name)
+{
+    static const char *const known[] = {
+        "xdg-desktop-por", "gvfsd", "kioworker", "kiod", "kded", "kactivitymanag",
+        "plasmashell", "gnome-shell", "tumblerd", "baloo", "tracker-", "localsearch"};
+    for (size_t i = 0; i < G_N_ELEMENTS(known); i++)
+        if (g_str_has_prefix(name, known[i]))
+            return true;
+    return false;
+}
+
+/* When a process was started, in ticks since the computer was. 0: there is none (any more).
+ * name may be NULL. */
+static guint64 process_start(int pid, char **name)
+{
+    char path[32];
+    g_autofree char *stat = NULL;
+    g_snprintf(path, sizeof path, "/proc/%d/stat", pid);
+    /* PID (NAME) STATE ..., and the name can have anything in it. */
+    char *begin = g_file_get_contents(path, &stat, NULL, NULL) ? strchr(stat, '(') : NULL;
+    char *end = begin ? strrchr(begin, ')') : NULL;
+    if (!end || end[1] != ' ' || end[2] == 'Z')
+        return 0;
+    if (name)
+        *name = g_strndup(begin + 1, (gsize)(end - begin - 1));
+    end++;
+    for (int i = 0; end && i < 19; i++)
+        end = strchr(end + 1, ' ');
+    return end ? g_ascii_strtoull(end + 1, NULL, 10) : 0;
+}
+
+/* The kernel tells the number of the thread that opens something. */
+static void note_user(Mount *m, uint32_t thread)
+{
+    char path[32];
+    g_autofree char *status = NULL;
+    if (!m->only)
+        return;
+    g_snprintf(path, sizeof path, "/proc/%u/status", thread);
+    const char *line = thread && g_file_get_contents(path, &status, NULL, NULL)
+                           ? strstr(status, "\nTgid:") : NULL;
+    const int pid = line ? atoi(line + 6) : 0;
+    g_autofree char *name = NULL;
+    const guint64 start = pid ? process_start(pid, &name) : 0;
+    if (pid == getpid() || (name && is_service(name)))
+        return;
+    /* This one reads for programs in a sandbox, and does not tell whether they still run. */
+    const bool deputy = name && g_str_equal(name, "xdg-document-po");
+    g_mutex_lock(&m->nodes_lock);
+    if (start && !deputy)
+        g_hash_table_insert(m->users, GINT_TO_POINTER(pid), g_memdup2(&start, sizeof start));
+    else
+        m->unknown_user = true;
+    g_mutex_unlock(&m->nodes_lock);
+}
+
+MountUse mount_use(Mount *m)
+{
+    GHashTableIter it;
+    gpointer pid, start;
+    g_mutex_lock(&m->nodes_lock);
+    MountUse use = !m->only || m->unknown_user || m->open_files ? MOUNT_IN_USE
+                   : g_hash_table_size(m->users)                ? MOUNT_DONE : MOUNT_UNUSED;
+    if (use == MOUNT_DONE)
+        for (g_hash_table_iter_init(&it, m->users);
+             use == MOUNT_DONE && g_hash_table_iter_next(&it, &pid, &start);)
+            if (process_start(GPOINTER_TO_INT(pid), NULL) == *(const guint64 *)start)
+                use = MOUNT_IN_USE;
+    g_mutex_unlock(&m->nodes_lock);
+    return use;
+}
+
+/* ======================================================================== */
 /* Answers                                                                   */
 /* ======================================================================== */
 
@@ -373,6 +484,18 @@ static void reply_entry(Mount *m, uint64_t unique, uint64_t parent,
         reply_error(m, unique, r);
     else
         reply(m, unique, 0, &out, sizeof out);
+}
+
+/* For something that was just made, unless r says that it was not. */
+static void reply_made(Mount *m, uint64_t unique, int r, uint64_t parent, const char *name,
+                       const char *path)
+{
+    if (r) {
+        reply_error(m, unique, r);
+        return;
+    }
+    set_seen(m, parent, name, true);
+    reply_entry(m, unique, parent, name, path);
 }
 
 /* ======================================================================== */
@@ -498,6 +621,7 @@ static Handle *handle_new(Mount *m, uint64_t id, VaultFile *file)
     h->refs = 1;
     h->file = file;
     g_mutex_lock(&m->nodes_lock);
+    m->open_files++;
     h->node = node_by_id(m, id);
     if (h->node)
         h->node->handles = g_slist_prepend(h->node->handles, h);
@@ -508,6 +632,7 @@ static Handle *handle_new(Mount *m, uint64_t id, VaultFile *file)
 static void handle_free(Mount *m, Handle *h)
 {
     g_mutex_lock(&m->nodes_lock);
+    m->open_files--;
     if (h->node) {
         h->node->handles = g_slist_remove(h->node->handles, h);
         node_release(m, h->node);
@@ -539,6 +664,9 @@ static void do_create(Mount *m, uint64_t unique, uint64_t parent,
     } out = {0};
     VaultFile *file;
     int flags = (int)in->flags & (O_ACCMODE | O_EXCL | O_TRUNC);
+    /* Not over something that is hidden from the program. */
+    if (!can_see(m, parent, name))
+        flags |= O_EXCL;
     int r = vault_file_open(m->v, path, flags | O_CREAT, in->mode, &file);
     if (!r && (r = make_entry(m, parent, name, path, &out.entry)))
         vault_file_close(file);
@@ -546,6 +674,7 @@ static void do_create(Mount *m, uint64_t unique, uint64_t parent,
         reply_error(m, unique, r);
         return;
     }
+    set_seen(m, parent, name, true);
     out.open.fh = (uintptr_t)handle_new(m, out.entry.nodeid, file);
     reply(m, unique, 0, &out, sizeof out);
 }
@@ -560,10 +689,7 @@ static void do_mknod(Mount *m, uint64_t unique, uint64_t parent,
                           : -EPERM;
     if (!r)
         r = vault_file_close(file);
-    if (r)
-        reply_error(m, unique, r);
-    else
-        reply_entry(m, unique, parent, name, path);
+    reply_made(m, unique, r, parent, name, path);
 }
 
 static void do_read(Mount *m, uint64_t unique, const struct fuse_read_in *in,
@@ -645,6 +771,8 @@ static void do_readdir(Mount *m, uint64_t unique, uint64_t id,
     }
     for (uint64_t i = in->offset; !r && i < h->entries->len + 2; i++) {
         const VaultEntry *e = i < 2 ? NULL : h->entries->pdata[i - 2];
+        if (e && !can_see(m, id, e->name))
+            continue;
         size_t n = add_dirent(buf, used, size, i + 1,
                               e ? e->name : i ? ".." : ".", e ? &e->st : &dot);
         if (!n)
@@ -720,9 +848,16 @@ static void do_rename(Mount *m, uint64_t unique, uint64_t from_id,
     g_rw_lock_writer_lock(&m->names);
     g_autofree char *a = node_path(m, from_id, from);
     g_autofree char *b = node_path(m, to_id, to);
-    int r = a && b ? vault_rename(m->v, a, b, flags) : -ENOENT;
+    const bool exchange = flags & RENAME_EXCHANGE, seen = can_see(m, to_id, to);
+    int r = a && b && can_see(m, from_id, from) && (seen || !exchange) ? 0 : -ENOENT;
     if (!r)
-        node_renamed(m, from_id, from, to_id, to, flags & RENAME_EXCHANGE);
+        r = vault_rename(m->v, a, b, seen ? flags : flags | RENAME_NOREPLACE);
+    if (!r) {
+        node_renamed(m, from_id, from, to_id, to, exchange);
+        if (!exchange)
+            set_seen(m, from_id, from, false);
+        set_seen(m, to_id, to, true);
+    }
     g_rw_lock_writer_unlock(&m->names);
     reply_error(m, unique, r);
 }
@@ -732,11 +867,13 @@ static void do_remove(Mount *m, uint64_t unique, uint64_t parent,
 {
     g_rw_lock_writer_lock(&m->names);
     g_autofree char *path = node_path(m, parent, name);
-    int r = !path ? -ENOENT
-            : dir ? vault_rmdir(m->v, path)
-                  : vault_unlink(m->v, path);
-    if (!r)
+    int r = !path || !can_see(m, parent, name) ? -ENOENT
+            : dir                              ? vault_rmdir(m->v, path)
+                                               : vault_unlink(m->v, path);
+    if (!r) {
         node_removed(m, parent, name);
+        set_seen(m, parent, name, false);
+    }
     g_rw_lock_writer_unlock(&m->names);
     reply_error(m, unique, r);
 }
@@ -766,7 +903,10 @@ static void with_path(Mount *m, const struct fuse_in_header *h, const void *arg)
     int r;
     switch (h->opcode) {
     case FUSE_LOOKUP:
-        reply_entry(m, u, h->nodeid, name, path);
+        if (can_see(m, h->nodeid, name))
+            reply_entry(m, u, h->nodeid, name, path);
+        else
+            reply_error(m, u, -ENOENT);
         break;
     case FUSE_GETATTR: {
         const struct fuse_getattr_in *in = arg;
@@ -789,36 +929,29 @@ static void with_path(Mount *m, const struct fuse_in_header *h, const void *arg)
     }
     case FUSE_SYMLINK:
         r = vault_symlink(m->v, name + strlen(name) + 1, path);
-        if (r)
-            reply_error(m, u, r);
-        else
-            reply_entry(m, u, h->nodeid, name, path);
+        reply_made(m, u, r, h->nodeid, name, path);
         break;
     case FUSE_MKDIR:
         r = vault_mkdir(m->v, path, ((const struct fuse_mkdir_in *)arg)->mode);
-        if (r)
-            reply_error(m, u, r);
-        else
-            reply_entry(m, u, h->nodeid, name, path);
+        reply_made(m, u, r, h->nodeid, name, path);
         break;
     case FUSE_MKNOD:
         do_mknod(m, u, h->nodeid, name, path,
                  ((const struct fuse_mknod_in *)arg)->mode);
         break;
     case FUSE_CREATE:
+        note_user(m, h->pid);
         do_create(m, u, h->nodeid, name, path, arg);
         break;
     case FUSE_LINK: {
         uint64_t old = ((const struct fuse_link_in *)arg)->oldnodeid;
         g_autofree char *from = node_path(m, old, NULL);
         r = from ? vault_link(m->v, from, path) : -ENOENT;
-        if (r)
-            reply_error(m, u, r);
-        else
-            reply_entry(m, u, h->nodeid, name, path);
+        reply_made(m, u, r, h->nodeid, name, path);
         break;
     }
     case FUSE_OPEN:
+        note_user(m, h->pid);
         do_open(m, u, h->nodeid, path, ((const struct fuse_open_in *)arg)->flags);
         break;
     case FUSE_OPENDIR:
@@ -1129,6 +1262,12 @@ static void allow_many_files(void)
 Mount *mount_new(Vault *v, const char *folder, const char *label,
                  MountLostFunc lost, gpointer data, GError **error)
 {
+    return mount_files(v, "/", NULL, folder, label, lost, data, error);
+}
+
+Mount *mount_files(Vault *v, const char *dir, char *const *names, const char *folder,
+                   const char *label, MountLostFunc lost, gpointer data, GError **error)
+{
     const char *missing = mount_unavailable();
     bool made = false;
     if (missing) {
@@ -1169,6 +1308,13 @@ Mount *mount_new(Vault *v, const char *folder, const char *label,
     m->gid = getgid();
     m->lost = lost;
     m->data = data;
+    m->top = g_strdup(g_str_equal(dir, "/") ? "" : dir);
+    if (names) {
+        m->only = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+        m->users = g_hash_table_new_full(NULL, NULL, NULL, g_free);
+    }
+    for (; names && *names; names++)
+        g_hash_table_add(m->only, g_strdup(*names));
     g_mutex_init(&m->nodes_lock);
     g_rw_lock_init(&m->names);
     m->by_id = g_hash_table_new(g_int64_hash, g_int64_equal);
@@ -1188,6 +1334,14 @@ Mount *mount_new(Vault *v, const char *folder, const char *label,
 const char *mount_folder(const Mount *m)
 {
     return m->folder;
+}
+
+char *mount_inner(const Mount *m, const char *path)
+{
+    if (!vault_path_within(path, m->folder))
+        return NULL;
+    const char *rest = path + strlen(m->folder);
+    return *rest ? g_strconcat(m->top, rest, NULL) : g_strdup(*m->top ? m->top : "/");
 }
 
 gint64 mount_since(const Mount *m)
@@ -1250,9 +1404,17 @@ bool mount_free(Mount *m, bool force, GError **error)
     g_mutex_clear(&m->nodes_lock);
     g_rw_lock_clear(&m->names);
     vault_unref(m->v);
+    g_clear_pointer(&m->only, g_hash_table_unref);
+    g_clear_pointer(&m->users, g_hash_table_unref);
+    g_free(m->top);
     g_free(m->folder);
     g_free(m);
     return true;
+}
+
+bool mount_in_way(const char *folder)
+{
+    return is_mounted(folder);
 }
 
 char **mount_users(const Mount *m)

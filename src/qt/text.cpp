@@ -70,11 +70,11 @@ public:
     void run(Command what) override;
     bool searching() const override { return find_bar->isVisibleTo(this); }
     bool escape() override;
-    void leave() override;
     bool unsaved() const override { return loaded && editor->document()->isModified(); }
     void save(std::function<void(bool ok)> func) override;
     QString rescue() override;
 protected:
+    void settle(Func func) override;
     void resizeEvent(QResizeEvent *e) override;
 private:
     void shown(const char *text, const char *problem);
@@ -97,7 +97,7 @@ private:
 };
 
 TextPage::TextPage(FolderPage *files, const char *p)
-    : Viewer(files, FILE_TEXT, p), file(text_file_new(vault, p)), editor(new Editor(vault)),
+    : Viewer(files->tv, FILE_TEXT, p), file(text_file_new(vault, p)), editor(new Editor(vault)),
       find_bar(new FindBar("Find in this text", editor,
                            [this](const QString &what, int step) { find(what, step); })),
       info(small_label()), spinner(new Spinner(32, editor))
@@ -115,23 +115,25 @@ TextPage::TextPage(FolderPage *files, const char *p)
     wrap->setCheckable(true);
     wrap->setChecked(settings.wrap_text);
     bar->addAction(wrap);
-    keys_for_buttons(bar);
+    bar->finish();
     editor->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     editor->setTabStopDistance(8 * QFontMetricsF(editor->font()).horizontalAdvance(' '));
     editor->setFrameShape(QFrame::NoFrame);
-    editor->document()->setDocumentMargin(12);
+    editor->document()->setDocumentMargin(14);
     editor->setLineWrapMode(settings.wrap_text ? QPlainTextEdit::WidgetWidth
                                                : QPlainTextEdit::NoWrap);
     editor->setReadOnly(true);
     editor->setInputMethodHints(Qt::ImhSensitiveData | Qt::ImhNoPredictiveText);
     editor->setAccessibleName(name_of(p));
     info->setWordWrap(false);
-    info->setContentsMargins(8, 3, 8, 3);
+    info->setContentsMargins(16, 8, 16, 8);
     all->setContentsMargins(0, 0, 0, 0);
     all->setSpacing(0);
     all->addWidget(bar);
     all->addWidget(find_bar);
+    all->addWidget(new Line(Qt::Horizontal));
     all->addWidget(editor, 1);
+    all->addWidget(new Line(Qt::Horizontal));
     all->addWidget(info);
 
     connect(editor, &QPlainTextEdit::textChanged, this, [this] { serial++; });
@@ -179,7 +181,7 @@ void TextPage::shown(const char *text, const char *problem)
     spinner->hide();
     if (problem) {
         ask(this, "The file cannot be shown", QString::fromUtf8(problem), {"OK"}, Dialog::Plain,
-            [this](int) { Viewer::leave(); });
+            [this](int) { giveUp(); });
         return;
     }
     editor->load(text);
@@ -269,22 +271,22 @@ QString TextPage::rescue()
     return rescued;
 }
 
-void TextPage::leave()
+void TextPage::settle(Func func)
 {
     if (!unsaved()) {
-        Viewer::leave();
+        func();
         return;
     }
     win->bring(this);
     ask(this, QStringLiteral("Save the changes to “%1”?").arg(Viewer::title()),
         "Without saving, what you changed is lost.", {"Cancel", "Discard", "Save"},
-        Dialog::Plain, [this](int response) {
+        Dialog::Plain, [this, func](int response) {
             if (response == 1)
-                Viewer::leave();
+                func();
             else if (response == 2)
-                save([page = QPointer<TextPage>(this)](bool ok) {
+                save([page = QPointer<TextPage>(this), func](bool ok) {
                     if (ok && page)
-                        page->Viewer::leave();
+                        func();
                 });
         });
 }
@@ -384,7 +386,7 @@ bool TextPage::escape()
     return true;
 }
 
-Page *text_page(FolderPage *from, const char *path)
+Viewer *text_page(FolderPage *from, const char *path)
 {
     return new TextPage(from, path);
 }

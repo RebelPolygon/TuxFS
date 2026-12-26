@@ -59,14 +59,15 @@ FolderPage::FolderPage(TfVault *v, const char *dir, const char *select)
     makeSearchBar();
     makeStatusBar();
     auto *all = new QVBoxLayout(this), *in_notes = new QVBoxLayout(notes);
-    in_notes->setContentsMargins(6, 6, 6, 6);
-    in_notes->setSpacing(4);
+    in_notes->setContentsMargins(12, 10, 12, 6);
+    in_notes->setSpacing(6);
     notes->hide();
     all->setContentsMargins(0, 0, 0, 0);
     all->setSpacing(0);
     for (QWidget *w : {search_bar, notes})
         all->addWidget(w);
     all->addWidget(view, 1);
+    all->addWidget(new Line(Qt::Horizontal));
     all->addWidget(status_bar);
 
     /* In place of the files, if there are none. */
@@ -119,7 +120,8 @@ void FolderPage::makeSearchBar()
     shut->setAutoRaise(true);
     shut->setAccessibleName("Close");
     shut->setToolTip("Close");
-    row->setContentsMargins(6, 4, 6, 4);
+    row->setContentsMargins(12, 8, 12, 8);
+    row->setSpacing(6);
     row->addWidget(field, 1);
     row->addWidget(regex);
     row->addWidget(shut);
@@ -167,8 +169,8 @@ void FolderPage::makeStatusBar()
     connect(size, &QSlider::valueChanged, this, [this](int to) { zoom(to); });
     status->setWordWrap(false);
     space->setWordWrap(false);
-    row->setContentsMargins(8, 2, 8, 2);
-    row->setSpacing(12);
+    row->setContentsMargins(16, 6, 16, 6);
+    row->setSpacing(18);
     row->addWidget(status, 1);
     if (vault_read_only(vault))
         row->addWidget(text_label("read-only", true));
@@ -463,9 +465,13 @@ void FolderPage::go(const char *dir)
     folder_go(folder, dir, or_null(selectedPath()));
 }
 
-void FolderPage::goAbove(const char *dir)
+/* As by the location bar: on the way up, the folder one comes from gets selected. */
+void FolderPage::goTo(const QByteArray &dir, const QByteArray &which)
 {
-    folder_go_above(folder, dir, or_null(selectedPath()));
+    if (which.isEmpty())
+        folder_go_above(folder, dir, or_null(selectedPath()));
+    else
+        folder_show(folder, dir, which);
 }
 
 /* The buttons at the side of a mouse. */
@@ -497,14 +503,17 @@ void FolderPage::open(TfFile *f, FileKind as, bool in_new_tab)
             open(target, target->kind, in_new_tab);
     } else if (found == FILE_OTHER || found == FILE_ARCHIVE) {
         openElsewhere(f, why);
-    } else if (Page *there = win->viewerOf(tv, f->path, found)) {
-        win->bring(there);
+    } else if (Page *there = win->viewerOf(tv, f->path, found); found == FILE_TEXT && there) {
+        win->bring(there);          /* two of them would undo each other's changes */
     } else {
-        Page *p = found == FILE_IMAGE  ? image_page(this, f->path)
-                  : found == FILE_TEXT ? text_page(this, f->path)
-                  : found == FILE_PDF  ? pdf_page(this, f->path)
-                                       : media_page(this, f->path, found == FILE_VIDEO);
-        win->add(p, this, in_new_tab);
+        Viewer *v = found == FILE_IMAGE  ? image_page(this, f->path)
+                    : found == FILE_TEXT ? text_page(this, f->path)
+                    : found == FILE_PDF  ? pdf_page(this, f->path)
+                                         : media_page(this, f->path, found == FILE_VIDEO);
+        if (in_new_tab)
+            win->add(v, this, true);
+        else
+            win->cover(this, v);
     }
 }
 
@@ -512,7 +521,7 @@ void FolderPage::open(TfFile *f, FileKind as, bool in_new_tab)
 void FolderPage::openElsewhere(TfFile *f, const char *why)
 {
     QStringList labels = {"Cancel", "Show as text"};
-    if (settings.allow_open_with && settings.allow_mount)
+    if (settings.allow_open_with)
         labels << "Other program…";
     ask(this, QStringLiteral("“%1” cannot be shown here").arg(f->shown), QString::fromUtf8(why),
         labels, Dialog::Plain, [this, file = Ref<TfFile>(f)](int response) {
@@ -684,18 +693,21 @@ void FolderPage::askName(MakeKind what, TfFile *f)
              });
 }
 
+/* They go where one was when asking, even if somebody goes on meanwhile. */
 void FolderPage::askFiles(bool folders)
 {
-    const QPointer<FolderPage> page = this;
+    const std::shared_ptr<Vault> open(vault_ref(vault), vault_unref);
     choose_files(folders ? QFileDialog::Directory : QFileDialog::ExistingFiles,
                  folders ? "Import folders into the vault" : "Import files into the vault",
-                 "Import", {}, [page](const QStringList &paths) {
+                 "Import", {}, [to = tv, open, into = path](const QStringList &paths) {
                      GSList *files = nullptr;
                      for (qsizetype i = paths.size(); i-- > 0;)
                          files = g_slist_prepend(
                              files, g_file_new_for_path(QFile::encodeName(paths[i])));
-                     if (page && files && page->tv->vault)
-                         files_import(page->tv, files, page->path);
+                     if (files && to->vault == open.get())
+                         files_import(to, files, into);
+                     else if (files)
+                         toast("“%s” was locked meanwhile", to->name);
                      g_slist_free_full(files, g_object_unref);
                  });
 }
@@ -731,13 +743,13 @@ void FolderPage::addFileItems(QMenu *m, const GPtrArray *files)
     if (one)
         m->setDefaultAction(item(m, "document-open", "Open",
                                  [this, one] { open(one, one->kind); }));
-    if (one && one->kind == FILE_FOLDER)
+    if (one)
         item(m, "tab-new", "Open in new tab", [this, one] { open(one, one->kind, true); });
     if (one && S_ISREG(one->mode)) {
         QMenu *as = m->addMenu("Open as");
         for (int k = FILE_IMAGE; k <= FILE_PDF; k++)
             item(as, "", names[k - FILE_IMAGE], [this, one, k] { open(one, FileKind(k)); });
-        if (settings.allow_open_with && settings.allow_mount)
+        if (settings.allow_open_with)
             item(m, "", "Open with other program…", [this, one] {
                 vault_open_file(tv, one->path);
             });

@@ -431,7 +431,7 @@ private:
     Spinner   *spinner;
 };
 
-PdfPage::PdfPage(FolderPage *files, const char *p) : Viewer(files, FILE_PDF, p)
+PdfPage::PdfPage(FolderPage *files, const char *p) : Viewer(files->tv, FILE_PDF, p)
 {
     static const PdfFuncs funcs = {
         [](const char *problem, bool wants_password, gpointer page) {
@@ -461,6 +461,7 @@ PdfPage::PdfPage(FolderPage *files, const char *p) : Viewer(files, FILE_PDF, p)
     all->setSpacing(0);
     all->addWidget(bar);
     all->addWidget(find_bar);
+    all->addWidget(new Line(Qt::Horizontal));
     all->addWidget(view, 1);
     pdf_open(view->pdf, nullptr);
 }
@@ -493,11 +494,11 @@ void PdfPage::makeBar()
     bar->addWidget(gap);
     bar->addAction(act("zoom-out", "Smaller", "-", [this] { view->zoomBy(1 / 1.2); }));
     bar->addWidget(percent);
-    bar->addActions({act("zoom-in", "Larger", "+ =", [this] { view->zoomBy(1.2); }),
-                     act("zoom-fit-width", "Fit the width", "0", [this] { view->fitWidth(); }),
+    QAction *fit = act("zoom-fit-width", "Fit the width", "0", [this] { view->fitWidth(); });
+    if (fit->icon().isNull())
+        fit->setIcon(::icon("fit"));
+    bar->addActions({act("zoom-in", "Larger", "+ =", [this] { view->zoomBy(1.2); }), fit,
                      act("fullscreen", "Full screen", "F", [] { win->toggleFullScreen(); })});
-    if (bar->actions().value(6) && bar->actions()[6]->icon().isNull())
-        bar->actions()[6]->setIcon(::icon("fit"));
     act("", "Previous page", "Left", [this] { view->goTo(view->shown() - 1); });
     act("", "Next page", "Right", [this] { view->goTo(view->shown() + 1); });
     act("", "First page", "Home", [this] { view->goTo(0); });
@@ -506,7 +507,7 @@ void PdfPage::makeBar()
     act("", "Down", "Down", [this] { view->scrollLines(1); });
     act("", "Up by a screen", "PgUp Shift+Space", [this] { view->scrollBy(-0.9); });
     act("", "Down by a screen", "PgDown Space", [this] { view->scrollBy(0.9); });
-    keys_for_buttons(bar);
+    bar->finish();
     bar->setEnabled(false);
 }
 
@@ -533,7 +534,7 @@ void PdfPage::askPassword(const char *problem)
     auto *d = new Dialog("This PDF has a password of its own", QString::fromUtf8(problem),
                          {"Cancel", "Open"}, [this, field](int response) {
                              if (response != 1) {
-                                 leave();
+                                 giveUp();
                                  return;
                              }
                              spinner->show();
@@ -553,7 +554,7 @@ void PdfPage::opened(const char *problem, bool wants_password)
         askPassword(problem);
     } else if (problem) {
         ask(this, "This PDF cannot be shown", QString::fromUtf8(problem), {"OK"}, Dialog::Plain,
-            [this](int) { leave(); });
+            [this](int) { giveUp(); });
     } else {
         view->opened();
         count->setText(QStringLiteral("of %1").arg(view->pages));
@@ -643,7 +644,7 @@ void PdfPage::run(Command what)
     }
 }
 
-Page *pdf_page(FolderPage *from, const char *path)
+Viewer *pdf_page(FolderPage *from, const char *path)
 {
     return new PdfPage(from, path);
 }

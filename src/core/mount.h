@@ -21,7 +21,20 @@ const char *mount_unavailable(void);
 /* Creates the folder if necessary. label names the volume in df and the like. */
 Mount *mount_new(Vault *v, const char *folder, const char *label,
                  MountLostFunc lost, gpointer data, GError **error);
+/* The same for some files in one folder of the vault only. Of what else is there, programs
+ * neither learn the names, nor can they write over it. What they add themselves can be seen,
+ * and is in the vault. */
+Mount *mount_files(Vault *v, const char *dir, char *const *names, const char *folder,
+                   const char *label, MountLostFunc lost, gpointer data, GError **error);
+/* For such a one. DONE: all programs that had a file open there have ended. If one opens it
+ * whose end cannot be noticed, it stays IN_USE. */
+typedef enum { MOUNT_UNUSED, MOUNT_IN_USE, MOUNT_DONE } MountUse;
+MountUse mount_use(Mount *m);
+/* Whether something is mounted there already, by whomever. */
+bool   mount_in_way(const char *folder);
 const char *mount_folder(const Mount *m);
+/* Where a path in it leads to in the vault, or NULL if it is not in there. */
+char       *mount_inner(const Mount *m, const char *path);
 gint64      mount_since(const Mount *m);        /* seconds since 1970 */
 bool        mount_is_gone(Mount *m);    /* detached by somebody else */
 

@@ -42,6 +42,17 @@
   <supports><control>pointing</control><control>keyboard</control><control>touch</control></supports>
   <requires><display_length compare="ge">360</display_length></requires>
   <releases>
+    <release version="1.2.0" date="2026-12-27">
+      <description>
+        <ul>
+          <li>The GTK and the Qt version can be open at the same time</li>
+          <li>Other programs get only the file they are to open, instead of the whole vault</li>
+          <li>Large transfers show their speed and the time that is left</li>
+          <li>The Qt version has more space, clearer edges and simpler tabs</li>
+          <li>No question about the original files after each import</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.1.2" date="2026-12-25">
       <description>
         <p>Hints about missing decoders name the right packages on Fedora and Arch, too.</p>

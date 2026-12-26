@@ -5,8 +5,6 @@
  * It alone says whether this is switched on, so it can be changed there as well. */
 #include <errno.h>
 #include <glib/gstdio.h>
-#include <stdlib.h>
-#include <string.h>
 
 #include "app.h"
 
@@ -18,42 +16,9 @@ static char *entry_path(void)
                             TUXFS_APP_ID ".desktop", NULL);
 }
 
-/* As the Desktop Entry Specification wants arguments in "Exec". */
-static char *quoted(const char *arg)
-{
-    GString *s = g_string_new("\"");
-    for (; *arg; arg++) {
-        if (strchr("\"`$\\", *arg))
-            g_string_append_c(s, '\\');
-        else if (*arg == '%')
-            g_string_append_c(s, '%');
-        g_string_append_c(s, *arg);
-    }
-    g_string_append_c(s, '"');
-    return g_string_free(s, FALSE);
-}
-
-/* What starts this very program, or NULL if that cannot be relied on: a portable
- * copy may be on a drive that is not always there. */
-static char *own_command(void)
-{
-    if (portable_home())
-        return NULL;
-    if (g_getenv("TUXFS_BUNDLE")) {
-        const char *image = g_getenv("APPIMAGE");
-        return image && g_path_is_absolute(image) ? quoted(image) : NULL;
-    }
-    g_autofree char *self = g_file_read_link("/proc/self/exe", NULL);
-    if (!self)
-        return NULL;
-    g_autofree char *name = g_path_get_basename(self), *found = g_find_program_in_path(name);
-    g_autofree char *real = found ? realpath(found, NULL) : NULL;
-    return real && g_str_equal(self, real) ? g_steal_pointer(&name) : quoted(self);
-}
-
 bool autostart_possible(void)
 {
-    g_autofree char *command = own_command();
+    g_autofree char *command = app_command();
     return command != NULL;
 }
 
@@ -77,7 +42,7 @@ bool autostart_set(bool on, GError **error)
                             g_strerror(errno));
         return false;
     }
-    g_autofree char *command = own_command();
+    g_autofree char *command = app_command();
     if (!command) {
         g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
                             "This copy of TuxFS is not installed");

@@ -10,6 +10,8 @@ typedef struct {
     bool      for_all, done;
 } Conflict;
 
+#define SAMPLES 64                  /* ten in a second */
+
 typedef struct {
     ActivityView view;              /* has to be the first */
     Op        *op;
@@ -25,9 +27,19 @@ typedef struct {
     bool       optional;            /* gives way if the vault is needed */
     ActivityDone done;              /* of OP_OTHER */
     gpointer   data;
+    gint64     began;
+    struct {
+        gint64  when;
+        guint64 bytes;
+    }          samples[SAMPLES];    /* of the last seconds, as a ring */
+    guint      n_samples;
+    gint64     since;               /* the time and the bytes that its speed counts from */
+    guint64    before;
 } Activity;
 
 static GList *running;
+
+static void tell_progress(void);
 
 void something_to_lose(void)
 {
@@ -47,15 +59,19 @@ static void activity_free(Activity *a)
     if (a->timer)
         g_source_remove(a->timer);
     front_activity_end(&a->view);
+    if (a->kind == OP_OTHER && a->from)
+        vault_release(a->from);
     op_free(a->op);
     g_clear_object(&a->from);
     g_clear_object(&a->to);
     g_free(a->view.detail);
+    g_free(a->view.rest);
     g_free(a->view.file);
     g_free(a->what);
     g_mutex_clear(&a->lock);
     g_cond_clear(&a->answered);
     g_free(a);
+    tell_progress();
 }
 
 /* ---- questions ------------------------------------------------------------------ */
@@ -173,6 +189,21 @@ static const char *verb(const Activity *a)
     }
 }
 
+/* After a while, the user may be doing something else. */
+static G_GNUC_PRINTF(2, 3) void report(const Activity *a, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    g_autofree char *text = g_strdup_vprintf(fmt, ap);
+    va_end(ap);
+    toast("%s", text);
+    if (g_get_monotonic_time() - a->began < 10 * G_USEC_PER_SEC || front_has_focus() ||
+        background_is_on())
+        return;
+    g_autoptr(GNotification) n = note_new(text);
+    g_application_send_notification(g_application_get_default(), "done", n);
+}
+
 static gboolean finished_idle(gpointer data)
 {
     Activity *a = data;
@@ -203,19 +234,19 @@ static gboolean finished_idle(gpointer data)
             g_strdup_printf("%s %s, but not everything", verb(a), format_items(done, n));
         show_errors(a, title);
     } else if (cancelled) {
-        toast("Cancelled");
+        toast(done ? "Cancelled after %s" : "Cancelled", format_items(done, n));
     } else if (a->kind == OP_CHECK) {
         g_autofree char *body = g_strdup_printf(
             "All %u items could be read, and nothing was tampered with.", done);
         tell("The vault is in good order", body);
-    } else if (a->kind == OP_COPY && !a->from && settings.offer_wipe && done &&
+    } else if (a->kind == OP_COPY && !a->from && settings.ask_to_wipe && done &&
                (originals = op_take_originals(a->op))) {
         OpProgress p;
         op_progress(a->op, &p);
         skipped = p.items_done < p.items_total;
         g_free(p.current);
     } else if (done) {
-        toast("%s %s", verb(a), format_items(done, n));
+        report(a, "%s %s", verb(a), format_items(done, n));
     }
     if (a->from)
         tf_vault_changed(a->from);
@@ -244,29 +275,137 @@ static void finished(Op *op, gpointer data)
 
 /* ---- progress ----------------------------------------------------------------------- */
 
+/* Whether it stands still until the user has answered. */
+static bool has_question(Activity *a)
+{
+    g_mutex_lock(&a->lock);
+    const bool has = a->conflict;
+    g_mutex_unlock(&a->lock);
+    return has;
+}
+
+/* Bytes in a second, lately and on the whole. 0 while it is too early to tell. */
+static double speed(const Activity *a, bool lately)
+{
+    const guint n = MIN(a->n_samples, SAMPLES), last = (a->n_samples - 1) % SAMPLES;
+    const guint first = lately ? a->n_samples > SAMPLES ? a->n_samples % SAMPLES : 0 : last;
+    if (!n)
+        return 0;
+    const gint64 since = lately ? a->samples[first].when : a->since;
+    const guint64 before = lately ? a->samples[first].bytes : a->before;
+    const double t = (double)(a->samples[last].when - since) / G_USEC_PER_SEC;
+    return t < 1 ? 0 : (double)(a->samples[last].bytes - before) / t;
+}
+
+static char *time_left(double seconds)
+{
+    const int s = (int)MIN(seconds, 1e7), m = (s + 30) / 60;
+    return s < 5          ? g_strdup("a few seconds left")
+           : s < 55       ? g_strdup_printf("%d seconds left", (s + 4) / 5 * 5)
+           : m < 2        ? g_strdup("about a minute left")
+           : m < 60       ? g_strdup_printf("%d minutes left", m)
+           : m % 60 && m < 600
+               ? g_strdup_printf("%d h %d min left", m / 60, m % 60)
+               : g_strdup_printf("%d hours left", (m + 30) / 60);
+}
+
+/* How fast it is, and how long it will take. */
+static char *outlook(Activity *a, const OpProgress *p)
+{
+    const gint64 clock = g_get_monotonic_time();
+    if (has_question(a) || !a->since) {     /* counts from here on */
+        a->n_samples = 0;
+        a->since = clock;
+        a->before = p->bytes_done;
+        if (has_question(a))
+            return g_strdup("Waiting for your answer");
+    }
+    const guint at = a->n_samples++ % SAMPLES;
+    a->samples[at].when = clock;
+    a->samples[at].bytes = p->bytes_done;
+    const double now = speed(a, true), mean = speed(a, false);
+    if (p->bytes_done >= p->bytes_total)
+        return g_strdup(p->bytes_total ? "Finishing…" : "");
+    if (mean < 1)
+        return g_strdup("");
+    if (now < 1)
+        return g_strdup("Waiting for the drive…");
+    g_autofree char *fast = format_size((guint64)now);
+    g_autofree char *left =
+        time_left((double)(p->bytes_total - p->bytes_done) / ((now + mean) / 2));
+    return g_strdup_printf("%s/s · %s", fast, left);
+}
+
 static gboolean update(gpointer data)
 {
     Activity *a = data;
     OpProgress p;
     op_progress(a->op, &p);
     g_free(a->view.detail);
+    g_free(a->view.rest);
     g_free(a->view.file);
     if (p.counting) {
         a->view.part = -1;
         a->view.detail = g_strdup_printf("Counting: %u items", p.items_total);
+        a->view.rest = g_strdup("");
     } else if (p.bytes_total) {
         g_autofree char *done = format_size(p.bytes_done);
         g_autofree char *total = format_size(p.bytes_total);
         a->view.part = MIN(1, (double)p.bytes_done / (double)p.bytes_total);
         a->view.detail = g_strdup_printf("%s of %s", done, total);
+        a->view.rest = outlook(a, &p);
     } else {
         a->view.part = p.items_total ? MIN(1, (double)p.items_done / p.items_total) : 0;
         a->view.detail = g_strdup_printf("%u of %u", p.items_done, p.items_total);
+        a->view.rest = g_strdup("");
     }
-    a->view.file = p.current ? display_name(vault_path_name(p.current)) : NULL;
+    a->view.file = p.current && p.items_total > 1
+                       ? display_name(vault_path_name(p.current)) : NULL;
     g_free(p.current);
     front_activity_update(&a->view);
+    tell_progress();
     return G_SOURCE_CONTINUE;
+}
+
+/* ---- all of them together ---------------------------------------------------------------- */
+
+/* What docks and task bars listen to: a line below the icon of the program. */
+static void tell_dock(int percent)
+{
+    GApplication *app = g_application_get_default();
+    GDBusConnection *bus = app ? g_application_get_dbus_connection(app) : NULL;
+    g_autofree char *uri = g_strdup_printf("application://%s.desktop", app_icon());
+    GVariantBuilder b;
+    if (!bus)
+        return;
+    g_variant_builder_init(&b, G_VARIANT_TYPE_VARDICT);
+    g_variant_builder_add(&b, "{sv}", "progress", g_variant_new_double(MAX(percent, 0) / 100.0));
+    g_variant_builder_add(&b, "{sv}", "progress-visible", g_variant_new_boolean(percent >= 0));
+    g_dbus_connection_emit_signal(bus, NULL, "/org/tuxfs/progress",
+                                  "com.canonical.Unity.LauncherEntry", "Update",
+                                  g_variant_new("(sa{sv})", uri, &b), NULL);
+}
+
+static void tell_progress(void)
+{
+    static int told = -1;
+    const gint64 now = g_get_monotonic_time();
+    double sum = 0;
+    int n = 0;
+    for (GList *l = running; l; l = l->next) {
+        const Activity *a = l->data;
+        /* Most are over before anybody could read it. */
+        if (a->view.part < 0 || now - a->began < G_USEC_PER_SEC)
+            continue;
+        sum += a->view.part;
+        n++;
+    }
+    const int percent = n ? (int)(100 * sum / n) : -1;
+    if (percent == told)
+        return;
+    told = percent;
+    front_progress(percent);
+    tell_dock(percent);
 }
 
 void activity_stop(ActivityView *a)
@@ -280,7 +419,10 @@ static Activity *activity_new(OpKind kind, TfVault *from, const char *what)
     a->kind = kind;
     a->from = from ? g_object_ref(from) : NULL;
     a->view.what = a->what = g_strdup(what);
+    a->view.part = -1;
     a->view.detail = g_strdup("");
+    a->view.rest = g_strdup("");
+    a->began = g_get_monotonic_time();
     g_mutex_init(&a->lock);
     g_cond_init(&a->answered);
     running = g_list_append(running, a);
@@ -313,15 +455,22 @@ static void start_wiping(GPtrArray *originals)
     a->op = op_start_wipe(originals, &cb);
 }
 
-void activity_run(TfVault *tv, const char *what, bool optional, ActivityWork work,
+bool activity_run(TfVault *tv, const char *what, bool optional, ActivityWork work,
                   ActivityDone done, gpointer data)
 {
+    g_autoptr(GError) e = NULL;
+    if (tv && !vault_claim(tv, &e)) {
+        if (!optional)
+            tell(tv->name, e->message);
+        return false;
+    }
     Activity *a = activity_new(OP_OTHER, tv, what);
     OpCallbacks cb = {NULL, finished, a};
     a->optional = optional;
     a->done = done;
     a->data = data;
     a->op = op_run(work, data, &cb);
+    return true;
 }
 
 static bool concerns(const Activity *a, TfVault *tv)
@@ -344,9 +493,7 @@ bool activity_waits(TfVault *tv)
         Activity *a = l->data;
         if (!concerns(a, tv))
             continue;
-        g_mutex_lock(&a->lock);
-        waits = waits || a->conflict;
-        g_mutex_unlock(&a->lock);
+        waits = waits || has_question(a);
     }
     return waits;
 }

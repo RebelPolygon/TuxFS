@@ -39,6 +39,14 @@ static void damage_answered(int response, unsigned checked, gpointer data)
         repair_check(tv);
 }
 
+static void make_free(Make *m)
+{
+    g_clear_error(&m->error);
+    g_object_unref(m->tv);
+    g_free(m->path);
+    g_free(m);
+}
+
 static void make_done(bool cancelled, gpointer data)
 {
     Make *m = data;
@@ -56,10 +64,7 @@ static void make_done(bool cancelled, gpointer data)
                          : "The repair data of “%s” is gone",
               m->tv->name);
     }
-    g_clear_error(&m->error);
-    g_object_unref(m->tv);
-    g_free(m->path);
-    g_free(m);
+    make_free(m);
 }
 
 static void make(TfVault *tv, int percent, bool quiet)
@@ -70,8 +75,9 @@ static void make(TfVault *tv, int percent, bool quiet)
     m->packed = tv->packed;
     m->percent = percent;
     m->quiet = quiet;
-    activity_run(tv, percent ? "Updating the repair data" : "Removing the repair data",
-                 quiet, make_work, make_done, m);
+    if (!activity_run(tv, percent ? "Updating the repair data" : "Removing the repair data",
+                      quiet, make_work, make_done, m))
+        make_free(m);
 }
 
 void repair_after_lock(TfVault *tv)
@@ -303,8 +309,9 @@ static void look(TfVault *tv, int mode)
     l->packed = tv->packed;
     l->mode = mode;
     l->percent = tv->repair;
-    activity_run(tv, mode ? "Repairing the vault" : "Looking for damage", false, look_work,
-                 look_done, l);
+    if (!activity_run(tv, mode ? "Repairing the vault" : "Looking for damage", false,
+                      look_work, look_done, l))
+        look_free(l);
 }
 
 static void lock_answered(int response, unsigned checked, gpointer data)
@@ -411,8 +418,9 @@ static void move_start(TfVault *tv, bool unpack, const char *to, int repair)
     m->name = g_strdup(tv->name);
     m->unpack = unpack;
     m->repair = repair;
-    activity_run(tv, unpack ? "Unpacking the vault" : "Packing the vault", false,
-                 move_work, move_done, m);
+    if (!activity_run(tv, unpack ? "Unpacking the vault" : "Packing the vault", false,
+                      move_work, move_done, m))
+        move_free(m);
 }
 
 typedef struct {

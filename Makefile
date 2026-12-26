@@ -1,5 +1,5 @@
 # TuxFS - build with "make", test with "make check", install with "make install".
-VERSION   := 1.1.2
+VERSION   := 1.2.0
 APP_ID    := org.tuxfs.TuxFS
 PREFIX    ?= /usr/local
 DESTDIR   ?=
@@ -99,12 +99,12 @@ $(BUILD)/vaulttool $(BUILD)/test-crypto $(BUILD)/test-rs: $(BUILD)/%: $(BUILD)/t
 	    $(shell $(PKG_CONFIG) --libs $(CORE_PKGS)) -lpthread
 
 # What front ends share, without a display.
-$(BUILD)/packedtool $(BUILD)/converttool: $(BUILD)/%: $(BUILD)/tests/%.o $(BUILD)/tests/nofront.o \
-                                          $(CORE_OBJ) $(APP_OBJ)
+$(BUILD)/packedtool $(BUILD)/converttool $(BUILD)/twintool: $(BUILD)/%: $(BUILD)/tests/%.o $(BUILD)/tests/nofront.o \
+                                                              $(CORE_OBJ) $(APP_OBJ)
 	$(CC) $(OPT) $(CFLAGS) $(HARDEN_LD) $(LDFLAGS) $^ -o $@ \
 	    $(shell $(PKG_CONFIG) --libs $(CORE_PKGS)) -lm -ldl -lpthread
 
-tools: $(BUILD)/packedtool $(BUILD)/converttool $(BUILD)/vaulttool $(BUILD)/test-crypto $(BUILD)/test-rs
+tools: $(BUILD)/packedtool $(BUILD)/converttool $(BUILD)/twintool $(BUILD)/vaulttool $(BUILD)/test-crypto $(BUILD)/test-rs
 
 clean:
 	rm -rf $(BUILD)
@@ -185,7 +185,7 @@ $(BUILD)/$(APP_ID).Qt.metainfo.xml: data/$(APP_ID).metainfo.xml
 TYPES := gocryptfs cryfs
 
 .PHONY: check check-interop check-mount check-power check-crypto check-crypto-O0 check-tamper
-check: check-crypto check-crypto-O0 check-tamper $(foreach t,$(TYPES),check-repair-$t \
+check: check-crypto check-crypto-O0 check-tamper check-twins $(foreach t,$(TYPES),check-repair-$t \
        check-pack-$t check-packed-$t check-ops-$t check-fuzz-$t check-crash-$t \
        check-stress-$t check-faults-$t check-convert-$t) check-fuzz-pack
 
@@ -199,6 +199,8 @@ check-crypto-O0:
 
 check-tamper: tools
 	tests/tamper.sh
+check-twins: tools
+	python3 tests/twins.py $(BUILD)
 check-fuzz-%: tools
 	tests/fuzz.sh $* 4 1500
 check-fuzz-pack: tools
@@ -227,6 +229,8 @@ check-mount: tools
 	tests/mount.sh gocryptfs && tests/mount.sh cryfs
 	python3 tests/mounted.py $(BUILD)/vaulttool gocryptfs $(BUILD)
 	python3 tests/mounted.py $(BUILD)/vaulttool cryfs $(BUILD)
+	python3 tests/files.py $(BUILD)/vaulttool gocryptfs $(BUILD)
+	python3 tests/files.py $(BUILD)/vaulttool cryfs $(BUILD)
 	[ "$$(id -u)" = 0 ] || tests/perms.sh
 
 # With AddressSanitizer and UBSan: what works without a display, and does not take too long.

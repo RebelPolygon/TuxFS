@@ -10,6 +10,7 @@
 class Prefs : public QDialog {
 public:
     Prefs();
+    void refresh();                             /* what was changed elsewhere */
 private:
     QVBoxLayout *addPage(const char *icon, const char *themed, const QString &title);
     QCheckBox *addCheck(QVBoxLayout *to, const QString &title, const QString &text,
@@ -17,46 +18,53 @@ private:
     void addIdle(QVBoxLayout *to);
     void addMountDir(QVBoxLayout *to);
     void addAutostart(QVBoxLayout *to);
+    void addLauncher(QVBoxLayout *to);
     void showMountDir();
     void changed() { buttons->button(QDialogButtonBox::Apply)->setEnabled(true); }
     void apply();
     QListWidget      *list;
     QStackedWidget   *pages;
     QDialogButtonBox *buttons;
-    QList<std::pair<QCheckBox *, bool *>> checks;
+    struct Check {
+        QCheckBox *box;
+        bool      *setting, was;                /* when the box was last set by us */
+    };
+    QList<Check>      checks;
     QComboBox        *idle;
-    QCheckBox        *autostart = nullptr;
-    QLabel           *mount_place;
+    QCheckBox        *autostart = nullptr, *launcher = nullptr;
+    QLineEdit        *mount_place;
     QByteArray        mount_dir = settings.mount_dir;
 };
 
 static const int idle_minutes[] = {0, 1, 2, 5, 10, 15, 30, 60, 120, 240};
 
-/* An icon, and the title below it. */
+/* An icon, and the title beside it. */
 class PageDelegate : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
-    enum { ICON = 32, PAD = 8 };
+    enum { ICON = 22, PAD = 10, EDGE = 8 };
     QSize sizeHint(const QStyleOptionViewItem &o, const QModelIndex &) const override
     {
-        return QSize(100, ICON + 2 * o.fontMetrics.height() + 3 * PAD);
+        return QSize(100, qMax(int(ICON), o.fontMetrics.height()) + 2 * PAD);
     }
-    void paint(QPainter *p, const QStyleOptionViewItem &given,
-               const QModelIndex &i) const override
+    void paint(QPainter *p, const QStyleOptionViewItem &o, const QModelIndex &i) const override
     {
         const auto *view = static_cast<const QWidget *>(parent());
-        QStyleOptionViewItem o = given;
-        use_colours(&o);
-        const bool chosen = o.state & QStyle::State_Selected;
-        const QRect r = o.rect.adjusted(PAD, PAD, -PAD, -PAD);
-        const QRect sign(r.center().x() - ICON / 2, r.y(), ICON, ICON);
-        o.showDecorationSelected = true;
-        view->style()->drawPrimitive(QStyle::PE_PanelItemViewItem, &o, p, view);
+        const QRect row = o.rect.adjusted(EDGE, 1, -EDGE, -1);
+        const auto place = [&](int left, int w) {
+            return QStyle::visualRect(o.direction, row,
+                                      QRect(row.x() + left, row.y(), w, row.height()));
+        };
+        draw_row(p, row, view->palette(), o.state & QStyle::State_Selected,
+                 o.state & QStyle::State_MouseOver, true);
+        const int side = o.decorationSize.width() > 0 ? int(ICON) : 0;
         qvariant_cast<QIcon>(i.data(Qt::DecorationRole))
-            .paint(p, sign, Qt::AlignCenter, icon_mode(o.palette, chosen));
-        p->setPen(o.palette.color(chosen ? QPalette::HighlightedText : QPalette::Text));
-        p->drawText(r.adjusted(0, ICON + PAD / 2, 0, PAD),
-                    Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, i.data().toString());
+            .paint(p, QStyle::alignedRect(o.direction, Qt::AlignCenter, QSize(side, side),
+                                          place(PAD, ICON)));
+        p->setPen(view->palette().color(QPalette::Active, QPalette::WindowText));
+        p->drawText(place(2 * PAD + ICON, row.width() - 3 * PAD - ICON),
+                    int(QStyle::visualAlignment(o.direction, Qt::AlignLeft)) | Qt::AlignVCenter |
+                        Qt::TextSingleLine, i.data().toString());
     }
 };
 
@@ -66,8 +74,10 @@ QVBoxLayout *Prefs::addPage(const char *own, const char *themed, const QString &
     auto *page = new QWidget;
     auto *column = new QVBoxLayout(page);
     new QListWidgetItem(QIcon::fromTheme(themed, icon(own)), title, list);
-    column->addWidget(heading(title, 1.35));
-    column->addSpacing(6);
+    column->setContentsMargins(26, 20, 26, 20);
+    column->setSpacing(8);
+    column->addWidget(heading(title, 1.5));
+    column->addSpacing(8);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setWidgetResizable(true);
     scroll->setWidget(page);
@@ -80,7 +90,7 @@ static void add_with(QVBoxLayout *to, QWidget *what, QLayout *row, const QString
 {
     const QStyle *s = what->style();
     auto *both = new QVBoxLayout;
-    both->setSpacing(1);
+    both->setSpacing(2);
     if (row)
         both->addLayout(row);
     else
@@ -95,7 +105,7 @@ static void add_with(QVBoxLayout *to, QWidget *what, QLayout *row, const QString
         both->addWidget(about);
     }
     to->addLayout(both);
-    to->addSpacing(5);
+    to->addSpacing(8);
 }
 
 QCheckBox *Prefs::addCheck(QVBoxLayout *to, const QString &title, const QString &text,
@@ -104,7 +114,7 @@ QCheckBox *Prefs::addCheck(QVBoxLayout *to, const QString &title, const QString 
     auto *box = new QCheckBox(title);
     if (setting) {
         box->setChecked(*setting);
-        checks << std::pair(box, setting);
+        checks << Check{box, setting, *setting};
     }
     connect(box, &QCheckBox::toggled, this, [this] { changed(); });
     add_with(to, box, nullptr, text);
@@ -122,7 +132,7 @@ void Prefs::addIdle(QVBoxLayout *to)
         if (settings.idle_minutes >= idle_minutes[i])
             idle->setCurrentIndex(i);
     title->setBuddy(idle);
-    row->setSpacing(8);
+    row->setSpacing(12);
     connect(idle, &QComboBox::currentIndexChanged, this, [this] { changed(); });
     row->addWidget(title);
     row->addWidget(idle);
@@ -147,11 +157,24 @@ void Prefs::showMountDir()
                                                                 : mount_dir.constData())));
 }
 
+void Prefs::addLauncher(QVBoxLayout *to)
+{
+    if (!launcher_possible())
+        return;
+    launcher = addCheck(to, "Entry in the applications menu",
+                        "Then the desktop also knows the icon of this AppImage, and that it "
+                        "opens vault files.", nullptr);
+    launcher->setChecked(launcher_get());
+}
+
 void Prefs::addMountDir(QVBoxLayout *to)
 {
     auto *row = new QHBoxLayout;
-    auto *change = new QPushButton(QIcon::fromTheme("document-open-folder"), "Change…");
-    mount_place = small_label();
+    auto *change = new QPushButton(icon("folder"), "Choose…");
+    mount_place = new QLineEdit;
+    mount_place->setReadOnly(true);
+    mount_place->setFocusPolicy(Qt::ClickFocus);
+    mount_place->setAccessibleName("Folder for mounted vaults");
     change->setAccessibleName("Change the folder for mounted vaults");
     connect(change, &QPushButton::clicked, this, [this] {
         choose_files(QFileDialog::Directory, "Folder for mounted vaults", "Use this folder", {},
@@ -164,10 +187,11 @@ void Prefs::addMountDir(QVBoxLayout *to)
                      });
     });
     to->addWidget(new QLabel("Folder for mounted vaults"));
+    row->setSpacing(10);
     row->addWidget(mount_place, 1);
     row->addWidget(change);
     to->addLayout(row);
-    to->addSpacing(6);
+    to->addSpacing(12);
     showMountDir();
 }
 
@@ -203,7 +227,9 @@ Prefs::Prefs()
     addCheck(p, "Remove traces of mounted vaults",
              "Preview pictures and lists of recently used files that other programs make of "
              "them.", &settings.remove_traces);
-    addCheck(p, "Opening files with other programs", {}, &settings.allow_open_with);
+    addCheck(p, "Opening files with other programs",
+             "Such a program can use that file, but sees nothing else of the vault.",
+             &settings.allow_open_with);
     addCheck(p, "Exporting files", {}, &settings.allow_export);
     addCheck(p, "Saving keys in the keyring",
              "Whoever can unlock your desktop session can then open the vault.",
@@ -214,35 +240,38 @@ Prefs::Prefs()
     addMountDir(p);
     addCheck(p, "Offer to wipe imported originals",
              "Asks after each import whether the unencrypted files should go.",
-             &settings.offer_wipe);
+             &settings.ask_to_wipe);
+    addLauncher(p);
     p->addStretch();
 
     auto *all = new QHBoxLayout(this);
-    auto *right = new QVBoxLayout, *below = new QVBoxLayout;
-    auto *edge = new QFrame, *line = new QFrame;
-    const auto margin = [this](QStyle::PixelMetric m) { return style()->pixelMetric(m); };
-    edge->setFrameStyle(int(QFrame::VLine) | int(QFrame::Sunken));
-    line->setFrameStyle(int(QFrame::HLine) | int(QFrame::Sunken));
+    auto *left = new QVBoxLayout, *right = new QVBoxLayout, *below = new QVBoxLayout;
+    int widest = 0;
+    for (int i = 0; i < list->count(); i++)
+        widest = qMax(widest, fontMetrics().horizontalAdvance(list->item(i)->text()));
+    setWindowTitle("Settings");
     list->setAccessibleName("Pages");
     list->setItemDelegate(new PageDelegate(list));
     list->setFrameShape(QFrame::NoFrame);
-    list->setFixedWidth(21 * fontMetrics().averageCharWidth());
+    list->setMouseTracking(true);
+    list->viewport()->setBackgroundRole(QPalette::Window);
+    list->setFixedWidth(widest + PageDelegate::ICON + 3 * PageDelegate::PAD +
+                        2 * PageDelegate::EDGE + 8);
     list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    left->setContentsMargins(0, 12, 0, 12);
+    left->addWidget(list);
     connect(list, &QListWidget::currentRowChanged, pages, &QStackedWidget::setCurrentIndex);
     list->setCurrentRow(0);
     all->setContentsMargins(0, 0, 0, 0);
     all->setSpacing(0);
-    all->addWidget(list);
-    all->addWidget(edge);
+    all->addLayout(left);
+    all->addWidget(new Line(Qt::Vertical));
     all->addLayout(right, 1);
     right->setSpacing(0);
     right->addWidget(pages, 1);
-    right->addWidget(line);
+    right->addWidget(new Line(Qt::Horizontal));
     right->addLayout(below);
-    below->setContentsMargins(margin(QStyle::PM_LayoutLeftMargin),
-                              margin(QStyle::PM_LayoutTopMargin),
-                              margin(QStyle::PM_LayoutRightMargin),
-                              margin(QStyle::PM_LayoutBottomMargin));
+    below->setContentsMargins(20, 14, 20, 14);
     below->addWidget(buttons);
     buttons->button(QDialogButtonBox::Apply)->setEnabled(false);
     connect(buttons, &QDialogButtonBox::accepted, this, [this] {
@@ -252,48 +281,71 @@ Prefs::Prefs()
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(buttons->button(QDialogButtonBox::Apply), &QPushButton::clicked, this,
             [this] { apply(); });
-    resize(92 * fontMetrics().averageCharWidth(), 32 * fontMetrics().height());
+    resize(104 * fontMetrics().averageCharWidth(), 31 * fontMetrics().height());
+}
+
+/* What the user has changed here, but not applied yet, stays. */
+void Prefs::refresh()
+{
+    for (Check &c : checks) {
+        const bool touched = c.box->isChecked() != c.was;
+        const QSignalBlocker quiet(c.box);
+        c.was = *c.setting;
+        if (!touched)
+            c.box->setChecked(c.was);
+    }
 }
 
 void Prefs::apply()
 {
     g_autoptr(GError) e = nullptr;
-    for (const auto &[box, setting] : std::as_const(checks))
-        *setting = box->isChecked();
+    for (Check &c : checks) {
+        if (c.box->isChecked() != c.was)
+            *c.setting = c.box->isChecked();
+        c.was = *c.setting;
+    }
     settings.idle_minutes = idle_minutes[idle->currentIndex()];
     g_free(settings.mount_dir);
     settings.mount_dir = g_strdup(mount_dir);
     settings_save();
+    settings_tell();
     if (autostart && autostart->isChecked() != autostart_get() &&
         !autostart_set(autostart->isChecked(), &e)) {
         toast("That did not work: %s", e->message);
         autostart->setChecked(autostart_get());
     }
-    /* Menus and buttons depend on some of these. */
-    for (guint i = 0; i < g_list_model_get_n_items(vaults()); i++) {
-        g_autoptr(TfVault) tv = TF_VAULT(g_list_model_get_item(vaults(), i));
-        tf_vault_changed(tv);
+    g_clear_error(&e);
+    if (launcher && launcher->isChecked() != launcher_get() &&
+        !launcher_set(launcher->isChecked(), &e)) {
+        toast("That did not work: %s", e->message);
+        launcher->setChecked(launcher_get());
     }
-    for (Page *p : win->pages(nullptr))
-        p->settingsChanged();
-    win->showCurrent();
     buttons->button(QDialogButtonBox::Apply)->setEnabled(false);
 }
 
 /* Shows a window of which there is only one. */
-template <typename T> static void show_once()
+template <typename T> static T *show_once(bool make = true)
 {
     static QPointer<T> open;
-    if (!open)
+    if (!open && make)
         open = new T;
-    open->show();
-    open->raise();
-    open->activateWindow();
+    if (open && make) {
+        open->show();
+        open->raise();
+        open->activateWindow();
+    }
+    return open;
 }
 
 void prefs_show()
 {
     show_once<Prefs>();
+}
+
+void prefs_refresh()
+{
+    if (Prefs *p = show_once<Prefs>(false))
+        p->refresh();
 }
 
 /* ======================================================================== */
@@ -311,7 +363,8 @@ void about_show()
     auto *box = new QWidget;
     auto *grid = new QGridLayout(box);
     int row = 1;
-    grid->setContentsMargins(0, 6, 0, 0);
+    grid->setContentsMargins(0, 10, 0, 0);
+    grid->setHorizontalSpacing(10);
     grid->setColumnStretch(1, 1);
     grid->addWidget(text_label("Parts that need other packages", true), 0, 0, 1, 2);
     for (const auto &part : parts) {
@@ -401,6 +454,18 @@ static const struct {
     {"Find", "Ctrl+F"},
     {"Next, previous match", "F3 Shift+F3"}};
 
+/* Nothing can be chosen here, so nothing should look as if it was. */
+class PlainDelegate : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+protected:
+    void initStyleOption(QStyleOptionViewItem *o, const QModelIndex &i) const override
+    {
+        QStyledItemDelegate::initStyleOption(o, i);
+        o->state &= ~(QStyle::State_HasFocus | QStyle::State_Selected);
+    }
+};
+
 class Keys : public QDialog {
 public:
     Keys();
@@ -410,6 +475,8 @@ Keys::Keys() : QDialog(win)
 {
     auto *all = new QVBoxLayout(this);
     auto *tree = new QTreeWidget;
+    all->setContentsMargins(20, 18, 20, 18);
+    all->setSpacing(14);
     auto *close = new QDialogButtonBox(QDialogButtonBox::Close);
     QTreeWidgetItem *section = nullptr;
     setAccessibleName("Keyboard shortcuts");
@@ -417,6 +484,8 @@ Keys::Keys() : QDialog(win)
     tree->setAccessibleName("Keyboard shortcuts");
     tree->setHeaderLabels({"Action", "Shortcut"});
     tree->setUniformRowHeights(true);
+    tree->setSelectionMode(QAbstractItemView::NoSelection);
+    tree->setItemDelegate(new PlainDelegate(tree));
     for (const auto &s : shortcuts) {
         if (!s.keys) {
             QFont bold = tree->font();

@@ -78,17 +78,23 @@ void VaultModel::reload(Func changed)
 class VaultDelegate : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
-    enum { GAP = 8, ICON = 22, BEFORE = GAP + ICON + GAP, AFTER = 6 };     /* the text */
+    /* EDGE: beside the rows, and between two of them there is a gap of twice GAP */
+    enum { EDGE = 8, GAP = 1, PAD = 10, ICON = 24, BEFORE = PAD + ICON + PAD, AFTER = 8,
+           ABOVE = 8 };             /* the latter three are about the text */
     QSize sizeHint(const QStyleOptionViewItem &o, const QModelIndex &) const override
     {
         const QFontMetrics small(small_font(static_cast<const QWidget *>(parent())));
-        return QSize(100, o.fontMetrics.height() + small.height() + 10);
+        return QSize(100, o.fontMetrics.height() + small.height() + 2 * ABOVE + 2 * GAP + 1);
     }
     void updateEditorGeometry(QWidget *w, const QStyleOptionViewItem &o,
                               const QModelIndex &) const override
     {
         w->setGeometry(QStyle::alignedRect(o.direction, Qt::AlignRight | Qt::AlignVCenter,
-                                           w->sizeHint(), o.rect.adjusted(4, 0, -4, 0)));
+                                           w->sizeHint(), row_of(o).adjusted(6, 0, -6, 0)));
+    }
+    static QRect row_of(const QStyleOptionViewItem &o)
+    {
+        return o.rect.adjusted(EDGE, GAP, -EDGE, -GAP);
     }
     void paint(QPainter *p, const QStyleOptionViewItem &o, const QModelIndex &i) const override;
 };
@@ -97,68 +103,42 @@ void VaultDelegate::paint(QPainter *p, const QStyleOptionViewItem &given,
                           const QModelIndex &i) const
 {
     const auto *view = static_cast<const QAbstractItemView *>(parent());
-    QStyleOptionViewItem o = given;
-    use_colours(&o);
-    const QStyle *style = view->style();
-    const bool chosen = o.state & QStyle::State_Selected;
+    const bool chosen = given.state & QStyle::State_Selected;
+    const bool hover = given.state & QStyle::State_MouseOver;
+    const QPalette &c = view->palette();
     const QWidget *button = view->indexWidget(i);
-    const QColor text = o.palette.color(chosen ? QPalette::HighlightedText
-                                               : QPalette::WindowText);
-    const auto place = [&o](int left, int top, int w, int h) {
-        return QStyle::visualRect(o.direction, o.rect,
-                                  QRect(o.rect.x() + left, o.rect.y() + top, w, h));
+    const QColor text = c.color(QPalette::Active, QPalette::WindowText);
+    const QRect row = row_of(given);
+    const auto place = [&given, &row](int left, int top, int w, int h) {
+        return QStyle::visualRect(given.direction, row,
+                                  QRect(row.x() + left, row.y() + top, w, h));
     };
-    o.viewItemPosition = QStyleOptionViewItem::OnlyOne;
-    o.showDecorationSelected = true;
-    style->drawPrimitive(QStyle::PE_PanelItemViewItem, &o, p, view);
+    draw_row(p, row, c, chosen, hover, true);
     qvariant_cast<QIcon>(i.data(Qt::DecorationRole))
-        .paint(p, place(GAP, (o.rect.height() - ICON) / 2, ICON, ICON), Qt::AlignCenter,
-               icon_mode(o.palette, chosen));
-    const int w = o.rect.width() - BEFORE - AFTER - (button ? button->sizeHint().width() : 0);
-    const int high = o.fontMetrics.height();
+        .paint(p, place(PAD, (row.height() - ICON) / 2, ICON, ICON), Qt::AlignCenter);
+    const int w = row.width() - BEFORE - AFTER - (button ? button->sizeHint().width() : 0);
+    const int high = given.fontMetrics.height();
     const QFont small = small_font(view);
     const QFontMetrics fm(small);
     p->save();
     p->setPen(text);
-    p->setFont(o.font);
-    p->drawText(place(BEFORE, 5, w, high), Qt::AlignLeading | Qt::AlignVCenter,
-                o.fontMetrics.elidedText(i.data().toString(), Qt::ElideMiddle, w));
-    if (!chosen)                    /* selected, it is hard enough to read in some themes */
-        p->setPen(dimmed(text, o.palette.color(QPalette::Window)));
+    p->setFont(given.font);
+    p->drawText(place(BEFORE, ABOVE, w, high), Qt::AlignLeading | Qt::AlignVCenter,
+                given.fontMetrics.elidedText(i.data().toString(), Qt::ElideMiddle, w));
+    p->setPen(dimmed(text, c.color(QPalette::Window)));
     p->setFont(small);
-    p->drawText(place(BEFORE, 5 + high, w, fm.height()), Qt::AlignLeading | Qt::AlignVCenter,
+    p->drawText(place(BEFORE, ABOVE + 1 + high, w, fm.height()),
+                Qt::AlignLeading | Qt::AlignVCenter,
                 fm.elidedText(i.data(Qt::UserRole).toString(), Qt::ElideRight, w));
     p->restore();
+    if (view->hasFocus() && chosen && by_keyboard()) {
+        QStyleOptionFocusRect focus;
+        focus.initFrom(view);
+        focus.rect = row;
+        focus.state |= QStyle::State_KeyboardFocusChange | QStyle::State_HasFocus;
+        view->style()->drawPrimitive(QStyle::PE_FrameFocusRect, &focus, p, view);
+    }
 }
-
-/* A button in a row, which looks like a part of it. */
-class RowButton : public QToolButton {
-public:
-    RowButton(const QListView *of, const QIcon &sign) : list(of)
-    {
-        setIcon(sign);
-        setAutoRaise(true);
-        setFocusPolicy(Qt::NoFocus);
-    }
-protected:
-    void paintEvent(QPaintEvent *) override
-    {
-        QStylePainter p(this);
-        QStyleOptionToolButton o;
-        const QModelIndex row = list->indexAt(geometry().center());
-        initStyleOption(&o);
-        if (!list->hasFocus())          /* this is how the row is drawn, too */
-            o.palette.setCurrentColorGroup(QPalette::Inactive);
-        const QIcon sign = std::exchange(o.icon, QIcon());
-        QRect place(QPoint(), o.iconSize);
-        place.moveCenter(rect().center());
-        p.drawComplexControl(QStyle::CC_ToolButton, o);
-        sign.paint(&p, place, Qt::AlignCenter,
-                   icon_mode(o.palette, list->selectionModel()->isSelected(row)));
-    }
-private:
-    const QListView *list;
-};
 
 class VaultList : public QListView {
 public:
@@ -200,6 +180,7 @@ VaultList::VaultList()
     setUniformItemSizes(true);
     setVerticalScrollMode(ScrollPerPixel);
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    setMouseTracking(true);
     setDragEnabled(true);
     setAcceptDrops(true);
     viewport()->setBackgroundRole(QPalette::Window);
@@ -300,7 +281,10 @@ void VaultList::showButtons()
         if (tv->busy) {
             w = new Spinner(18);
         } else if (tv->vault) {
-            auto *b = new RowButton(this, icon("lock"));
+            auto *b = new QToolButton;
+            b->setIcon(icon("lock"));
+            b->setAutoRaise(true);
+            b->setFocusPolicy(Qt::NoFocus);
             b->setAccessibleName("Lock this vault");
             b->setToolTip("Lock this vault");
             connect(b, &QToolButton::clicked, this, [tv] { vault_act(tv, "lock"); });
@@ -467,6 +451,9 @@ VaultPanel::VaultPanel() : activities(new QWidget), list(new VaultList)
     auto *top = new QHBoxLayout;
     auto *title = text_label("Vaults", true);
     auto *add = new QToolButton;
+    QFont bold = title->font();
+    bold.setWeight(QFont::DemiBold);
+    title->setFont(bold);
     add->setIcon(icon("add"));
     add->setAutoRaise(true);
     add->setAccessibleName("Add a vault");
@@ -474,7 +461,7 @@ VaultPanel::VaultPanel() : activities(new QWidget), list(new VaultList)
     connect(add, &QToolButton::clicked, this, [add] { win->showAddMenu(add); });
     all->setContentsMargins(0, 0, 0, 0);
     all->setSpacing(0);
-    top->setContentsMargins(8, 3, 4, 3);
+    top->setContentsMargins(VaultDelegate::EDGE + VaultDelegate::PAD, 8, VaultDelegate::EDGE, 4);
     top->addWidget(title);
     top->addStretch();
     top->addWidget(add);
@@ -482,20 +469,20 @@ VaultPanel::VaultPanel() : activities(new QWidget), list(new VaultList)
     all->addWidget(list, 1);
     all->addWidget(activities);
     auto *rows = new QVBoxLayout(activities);
-    rows->setContentsMargins(0, 0, 0, 0);
-    rows->setSpacing(0);
+    rows->setContentsMargins(VaultDelegate::EDGE, 4, VaultDelegate::EDGE, VaultDelegate::EDGE);
+    rows->setSpacing(6);
     activities->hide();
-    setMinimumWidth(18 * fontMetrics().averageCharWidth());
+    setMinimumWidth(20 * fontMetrics().averageCharWidth());
     setAcceptDrops(true);
 }
 
 /* So that the longest text below a name fits, between the icon and the button. */
 QSize VaultPanel::sizeHint() const
 {
+    typedef VaultDelegate D;
     const QFontMetrics fm(small_font(this));
     const int text = fm.horizontalAdvance("gocryptfs · one moment…");
-    const int button = RowButton(list, icon("lock")).sizeHint().width();
-    return QSize(VaultDelegate::BEFORE + text + VaultDelegate::AFTER + button, 400);
+    return QSize(2 * D::EDGE + D::BEFORE + text + D::AFTER + 40, 400);
 }
 
 void VaultPanel::show(TfVault *tv)
@@ -534,19 +521,31 @@ class Activity : public QWidget {
 public:
     explicit Activity(ActivityView *a);
     void update(const ActivityView *a);
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        const QColor text = palette().color(QPalette::WindowText);
+        const QColor ground = palette().color(QPalette::Window);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(line_colour(palette()));
+        p.setBrush(mix(text, ground, 0.05));
+        p.drawRoundedRect(rect().toRectF().adjusted(0.5, 0.5, -0.5, -0.5), 7, 7);
+    }
 private:
+    void setLine(QLabel *l, const QString &text);
+    const QString what;
     QProgressBar *bar;
-    QLabel       *detail;
+    QLabel       *title, *file, *detail, *percent, *rest;
 };
 
-Activity::Activity(ActivityView *a) : bar(new QProgressBar), detail(small_label())
+Activity::Activity(ActivityView *a)
+    : what(QString::fromUtf8(a->what)), bar(new QProgressBar), title(new QLabel),
+      file(small_label()), detail(small_label()), percent(small_label()), rest(small_label())
 {
     auto *grid = new QGridLayout(this);
-    auto *what = text_label(a->what);
     auto *cancel = new QToolButton;
-    cancel->setIcon(icon("dialog-cancel"));
-    if (cancel->icon().isNull())
-        cancel->setIcon(icon("close"));
+    cancel->setIcon(icon("close"));
     cancel->setAutoRaise(true);
     cancel->setAccessibleName("Cancel");
     cancel->setToolTip("Cancel");
@@ -554,16 +553,43 @@ Activity::Activity(ActivityView *a) : bar(new QProgressBar), detail(small_label(
         cancel->setEnabled(false);
         activity_stop(a);
     });
+    QFont bold = title->font();
+    bold.setWeight(QFont::DemiBold);
+    title->setFont(bold);
+    title->setTextFormat(Qt::PlainText);
+    title->setAccessibleName(what);
+    title->setToolTip(what.toHtmlEscaped());
+    for (QLabel *l : {title, file, detail, percent, rest}) {
+        l->setWordWrap(false);      /* a long name must not make all of this wider */
+        l->setSizePolicy(l == percent ? QSizePolicy::Fixed : QSizePolicy::Ignored,
+                         QSizePolicy::Fixed);
+    }
+    file->hide();
+    rest->hide();
     bar->setRange(0, 1000);
     bar->setTextVisible(false);
-    bar->setAccessibleName(a->what);
-    detail->setWordWrap(false);
-    grid->setContentsMargins(8, 6, 4, 6);
-    grid->setVerticalSpacing(3);
-    grid->addWidget(what, 0, 0, 1, 2);
-    grid->addWidget(bar, 1, 0);
-    grid->addWidget(cancel, 1, 1);
-    grid->addWidget(detail, 2, 0, 1, 2);
+    bar->setAccessibleName(what);
+    grid->setContentsMargins(12, 6, 6, 11);
+    grid->setHorizontalSpacing(6);
+    grid->setVerticalSpacing(4);
+    grid->setColumnStretch(0, 1);
+    /* The button is nearer to the edge than all else: that is what the last column is for. */
+    grid->addWidget(title, 0, 0);
+    grid->addWidget(cancel, 0, 1, 1, 2, Qt::AlignRight);
+    grid->addWidget(file, 1, 0, 1, 2);
+    grid->addWidget(bar, 2, 0, 1, 2);
+    grid->addWidget(detail, 3, 0);
+    grid->addWidget(percent, 3, 1, Qt::AlignRight);
+    grid->addWidget(rest, 4, 0, 1, 2);
+    grid->setColumnMinimumWidth(2, 1);
+}
+
+/* One that was there once stays, or all of it would jump. */
+void Activity::setLine(QLabel *l, const QString &text)
+{
+    l->setText(l->fontMetrics().elidedText(text, Qt::ElideMiddle, qMax(40, l->width())));
+    if (!text.isEmpty())
+        l->show();
 }
 
 void Activity::update(const ActivityView *a)
@@ -571,9 +597,13 @@ void Activity::update(const ActivityView *a)
     bar->setRange(0, a->part < 0 ? 0 : 1000);   /* nothing to it: just busy */
     if (a->part >= 0)
         bar->setValue(int(a->part * 1000));
+    else
+        bar->update();
+    setLine(title, what);
+    setLine(file, QString::fromUtf8(a->file));
     detail->setText(QString::fromUtf8(a->detail));
-    if (a->file)
-        setToolTip(QString::fromUtf8(a->file));
+    percent->setText(a->part < 0 ? QString() : QStringLiteral("%1 %").arg(int(a->part * 100)));
+    setLine(rest, QString::fromUtf8(a->rest));
 }
 
 void front_activity_begin(ActivityView *a)

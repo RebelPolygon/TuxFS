@@ -98,11 +98,11 @@ private:
     void  tidy();
     void  dropMark(int row, bool all);
     const char *dropPlace(const QPoint &at, int *row) const;
-    struct Look { QColor text, dim; QIcon::Mode mode; };
-    void  drawFile(QPainter *p, const QStyleOptionViewItem &base, int row);
-    QRect drawInGrid(QPainter *p, TfFile *f, const QRect &r, const Look &look);
-    QRect drawInRow(QPainter *p, TfFile *f, const QRect &r, const Look &look);
-    void  drawIcon(QPainter *p, TfFile *f, const QRect &r, QIcon::Mode mode);
+    struct Look { QColor text, dim; };
+    void  drawFile(QPainter *p, int row);
+    void  drawInGrid(QPainter *p, TfFile *f, const QRect &r, const Look &look);
+    void  drawInRow(QPainter *p, TfFile *f, const QRect &r, const Look &look);
+    void  drawIcon(QPainter *p, TfFile *f, const QRect &r);
     void  headerClicked(int section, Qt::SortOrder order);
     FolderPage  *page;
     FileModel   *model;
@@ -114,7 +114,7 @@ private:
     bool         grid = false, two_lines = false, measuring = false;
     QPoint       pointer = {-1, -1}, press;     /* the latter in the contents */
     QRect        band;                          /* likewise */
-    bool         modified_click = false;
+    bool         modified_click = false, clicking = false;
     QPersistentModelIndex middle;
     int          drop_row = -1, wheel = 0;
     bool         drop_all = false;

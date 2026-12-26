@@ -114,6 +114,7 @@ protected:
     void showEvent(QShowEvent *e) override;
     void hideEvent(QHideEvent *e) override;
 private:
+    void begin();
     void stateChanged();                        /* what app/player.c tells */
     void loaded();
     void coverFound(GBytes *image);
@@ -126,6 +127,8 @@ private:
     void showChoices();
     void place();
     const bool  video;
+    GPtrArray  *list;                           /* until there is a player for it */
+    guint       first;
     Player     *player = nullptr;
     int         plays = -1;                     /* as shown; -1: nothing yet */
     bool        waits = false;
@@ -138,7 +141,24 @@ private:
 };
 
 MediaPage::MediaPage(FolderPage *files, const char *p, bool film)
-    : StageViewer(files, film ? FILE_VIDEO : FILE_AUDIO, p), video(film)
+    : StageViewer(files->tv, film ? FILE_VIDEO : FILE_AUDIO, p), video(film)
+{
+    list = files->playlist(file_kind);
+    if (!g_ptr_array_find_with_equal_func(list, p, g_str_equal, &first)) {
+        first = list->len;          /* opened "as" something */
+        g_ptr_array_add(list, g_strdup(p));
+    }
+    screen = new Screen(film, [this] { play(); }, [this] {
+        play();                     /* the first click has stopped it */
+        win->toggleFullScreen();
+    });
+    makeLabels();
+    makeControls(list->len > 1);
+    if (!video)                     /* a film in a tab behind waits until it is looked at */
+        begin();
+}
+
+void MediaPage::begin()
 {
     static const PlayerFuncs funcs = {
         [](gpointer page) { ((MediaPage *)page)->stateChanged(); },
@@ -150,30 +170,20 @@ MediaPage::MediaPage(FolderPage *files, const char *p, bool film)
             on->update();
         },
         [](GBytes *image, gpointer page) { ((MediaPage *)page)->coverFound(image); }};
-    GPtrArray *all = files->playlist(file_kind);
-    guint at;
-    if (!g_ptr_array_find_with_equal_func(all, p, g_str_equal, &at)) {
-        at = all->len;              /* opened "as" something */
-        g_ptr_array_add(all, g_strdup(p));
-    }
     /* Two at once would be hard to listen to. */
     for (Page *other : win->pages(nullptr))
-        if (auto *m = dynamic_cast<MediaPage *>(other))
+        if (auto *m = dynamic_cast<MediaPage *>(other); m && m->player)
             player_play(m->player, false);
-    screen = new Screen(film, [this] { play(); }, [this] {
-        play();                     /* the first click has stopped it */
-        win->toggleFullScreen();
-    });
-    const bool several = all->len > 1;
-    player = player_new(vault, all, at, film, &funcs, this);    /* takes over the list */
-    makeLabels();
-    makeControls(several);
+    player = player_new(vault, std::exchange(list, nullptr), first, video, &funcs, this);
     loaded();
 }
 
 MediaPage::~MediaPage()
 {
-    player_free(player);
+    if (player)
+        player_free(player);
+    else
+        g_ptr_array_unref(list);
     if (video && plays > 0 && isVisible())
         keep_screen_on(false);
 }
@@ -265,7 +275,7 @@ void MediaPage::makeControls(bool several)
     bar->addWidget(volume);
     bar->addActions({repeat, choices,
                      act("fullscreen", "Full screen", "F", [] { win->toggleFullScreen(); })});
-    keys_for_buttons(bar);
+    bar->finish();
     connect(volume, &QSlider::valueChanged, this, [this](int percent) {
         settings.volume = percent;
         settings_save();
@@ -274,9 +284,12 @@ void MediaPage::makeControls(bool several)
     });
     sound->setIcon(::icon(settings.volume ? "volume" : "mute"));
     showRepeat();
-    column->setContentsMargins(4, 4, 4, 0);
+    column->setContentsMargins(0, 8, 0, 0);
     column->setSpacing(0);
-    column->addWidget(position);
+    auto *along = new QHBoxLayout;
+    along->setContentsMargins(12, 0, 12, 0);
+    along->addWidget(position);
+    column->addLayout(along);
     column->addWidget(bar);
     setStage(screen, both, false);
 }
@@ -415,7 +428,9 @@ void MediaPage::resizeEvent(QResizeEvent *e)
 void MediaPage::showEvent(QShowEvent *e)
 {
     StageViewer::showEvent(e);
-    if (video && plays > 0)
+    if (!player)
+        begin();
+    else if (video && plays > 0)
         keep_screen_on(true);
 }
 
@@ -427,7 +442,7 @@ void MediaPage::hideEvent(QHideEvent *e)
         keep_screen_on(false);
 }
 
-Page *media_page(FolderPage *from, const char *path, bool video)
+Viewer *media_page(FolderPage *from, const char *path, bool video)
 {
     return new MediaPage(from, path, video);
 }

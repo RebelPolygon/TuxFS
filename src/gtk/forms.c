@@ -108,6 +108,7 @@ static Entries *form_new(const char *title, const char *body, const char *ok,
     GtkWidget *outer = vbox(14), *buttons = hbox(8), *bar = hbox(0);
     GtkWidget *inner = hbox(8), *scroll = gtk_scrolled_window_new(), *top = vbox(14);
     f->win = GTK_WINDOW(gtk_window_new());
+    window_with_icon(GTK_WIDGET(f->win));
     f->submit = submit;
     f->tv = tv ? g_object_ref(tv) : NULL;
     g_object_set_data_full(G_OBJECT(f->win), "form", f, form_free);

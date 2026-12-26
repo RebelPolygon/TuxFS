@@ -8,7 +8,7 @@
 static QList<Dialog *> open_ones;
 
 /* The window can be hidden while a mounted vault needs attention. */
-static QWidget *parent_window()
+QWidget *parent_window()
 {
     return win && win->isVisible() ? win : nullptr;
 }
@@ -43,12 +43,13 @@ Dialog::Dialog(const QString &title, const QString &body, const QStringList &lab
                                            : labels.size() > 1 ? "dialog-question"
                                                                : "dialog-information");
     inner->setContentsMargins(0, 0, 0, 0);
+    inner->setSpacing(16);
     inner->addLayout(texts, 1);
     if (!known.isNull() || how == Destructive)
         addPicture(known.isNull() ? icon("warning") : known,
                    style()->pixelMetric(QStyle::PM_MessageBoxIconSize, nullptr, this));
-    texts->setSpacing(10);
-    texts->addWidget(heading(title, 1.1));
+    texts->setSpacing(12);
+    texts->addWidget(heading(title, 1.25));
     if (!body.isEmpty())
         texts->addWidget(text_label(body));
     texts->addStretch();
@@ -58,9 +59,12 @@ Dialog::Dialog(const QString &title, const QString &body, const QStringList &lab
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     scroll->setFocusPolicy(Qt::NoFocus);
     scroll->setWidget(content);
+    outer->setContentsMargins(24, 22, 24, 20);
+    outer->setSpacing(12);
     outer->addWidget(scroll);
-    outer->addSpacing(6);
+    outer->addSpacing(8);
     outer->addLayout(row);
+    row->setSpacing(10);
     outer->setSizeConstraint(QLayout::SetFixedSize);
     row->addStretch();
     for (int i = 0; i < labels.size(); i++) {
@@ -85,7 +89,6 @@ void Dialog::addPicture(const QIcon &sign, int side)
     auto *inner = static_cast<QHBoxLayout *>(content->layout());
     shown->setPixmap(sign.pixmap(QSize(side, side), devicePixelRatioF()));
     inner->insertWidget(0, shown, 0, Qt::AlignTop);
-    inner->insertSpacing(1, 8);
 }
 
 void Dialog::add(QWidget *w)
@@ -125,7 +128,7 @@ void Dialog::fit()
 {
     const int one = fontMetrics().averageCharWidth();
     const int most = screen()->availableSize().height() - 160;
-    int w = 66 * one;
+    int w = letters * one;
     if (!wide) {
         int text = 0;
         for (const QLabel *l : content->findChildren<QLabel *>())
@@ -235,80 +238,5 @@ bool front_has_dialogs(void)
     for (const QWidget *w : QApplication::topLevelWidgets())
         if (w->isVisible() && dynamic_cast<const QDialog *>(w))
             return true;
-    return false;
-}
-
-/* ---- files and folders of this computer ------------------------------------------------ */
-
-/* Qt's own dialog writes down which folders it was in. Of those in a mounted vault, even the
- * names are not for the disk. */
-static void forget_mounted()
-{
-    QSettings s(QSettings::UserScope, "QtProject");
-    for (const char *key : {"FileDialog/history", "FileDialog/lastVisited"}) {
-        const QStringList before = s.value(key).toStringList();
-        QStringList kept = before;
-        for (guint i = 0; i < g_list_model_get_n_items(vaults()); i++) {
-            g_autoptr(TfVault) tv = TF_VAULT(g_list_model_get_item(vaults(), i));
-            const QByteArray folder = tv->mount ? mount_folder(tv->mount) : "";
-            const QString inside = QUrl::fromLocalFile(QFile::decodeName(folder)).toString();
-            kept.removeIf([&](const QString &url) {
-                return !folder.isEmpty() && url.startsWith(inside);
-            });
-        }
-        if (kept != before)
-            s.setValue(key, kept);
-    }
-}
-
-void choose_files(QFileDialog::FileMode mode, const QString &title, const QString &accept,
-                  const QStringList &filters, std::function<void(const QStringList &)> func,
-                  const QString &save_as)
-{
-    static QString last = QDir::homePath();
-    QWidget *parent = QApplication::activeWindow();
-    auto *d = new QFileDialog(parent ? parent : parent_window(), title, last);
-    d->setAttribute(Qt::WA_DeleteOnClose);
-    d->setFileMode(mode);
-    d->setOption(QFileDialog::ShowDirsOnly, mode == QFileDialog::Directory);
-    d->setSupportedSchemes({"file"});
-    if (!filters.isEmpty())
-        d->setNameFilters(filters);
-    if (!accept.isEmpty())
-        d->setLabelText(QFileDialog::Accept, accept);
-    if (!save_as.isEmpty()) {
-        d->setAcceptMode(QFileDialog::AcceptSave);
-        d->selectFile(save_as);
-    }
-    QObject::connect(d, &QDialog::finished, d, [=](int result) {
-        const QStringList paths = result ? d->selectedFiles() : QStringList();
-        if (!paths.isEmpty())
-            /* The next one is hardly in a vault that was just added. */
-            last = mode == QFileDialog::Directory &&
-                           vault_detect(QFile::encodeName(paths[0])) == VAULT_UNKNOWN
-                       ? paths[0] : QFileInfo(paths[0]).path();
-        func(paths);
-    });
-    QObject::connect(d, &QObject::destroyed, forget_mounted);
-    d->open();
-}
-
-static std::function<void(const QStringList &)> tell_path(ChosenFunc func, gpointer data)
-{
-    return [=](const QStringList &paths) {
-        const QByteArray path = paths.isEmpty() ? QByteArray() : QFile::encodeName(paths[0]);
-        func(paths.isEmpty() ? nullptr : path.constData(), data);
-    };
-}
-
-void front_choose_folder(const char *title, const char *button, ChosenFunc func,
-                         gpointer data)
-{
-    choose_files(QFileDialog::Directory, title, button, {}, tell_path(func, data));
-}
-
-void front_choose_new_file(const char *title, const char *name, ChosenFunc func,
-                           gpointer data)
-{
-    choose_files(QFileDialog::AnyFile, title, {}, {}, tell_path(func, data), name);
+    return choosing();
 }

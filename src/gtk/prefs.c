@@ -4,24 +4,29 @@
 #include "ui.h"
 
 static GtkWindow *win;
+static GPtrArray *switches;         /* those of win, with their setting as data */
 
 /* Menus and buttons depend on some settings. */
 static void applied(void)
 {
     settings_save();
-    for (guint i = 0; i < g_list_model_get_n_items(vaults()); i++) {
-        g_autoptr(TfVault) tv = g_list_model_get_item(vaults(), i);
-        Explorer *ex = main_window_explorer(tv);
-        tf_vault_changed(tv);
-        if (ex)
-            explorer_settings_changed(ex);
-    }
+    settings_tell();
 }
 
 static void switched(GtkSwitch *s, GParamSpec *p, gpointer data)
 {
+    if (*(bool *)data == gtk_switch_get_active(s))
+        return;
     *(bool *)data = gtk_switch_get_active(s);
     applied();
+}
+
+void prefs_refresh(void)
+{
+    for (guint i = 0; win && i < switches->len; i++) {
+        const bool *setting = g_object_get_data(switches->pdata[i], "setting");
+        gtk_switch_set_active(GTK_SWITCH(switches->pdata[i]), *setting);
+    }
 }
 
 static void add_switch(GtkWidget *card, const char *title, const char *text,
@@ -29,6 +34,8 @@ static void add_switch(GtkWidget *card, const char *title, const char *text,
 {
     GtkWidget *s = gtk_switch_new();
     gtk_switch_set_active(GTK_SWITCH(s), *value);
+    g_object_set_data(G_OBJECT(s), "setting", value);
+    g_ptr_array_add(switches, s);
     g_signal_connect(s, "notify::active", G_CALLBACK(switched), value);
     gtk_box_append(GTK_BOX(card), row_new(title, text, s));
 }
@@ -38,6 +45,16 @@ static void autostart_switched(GtkSwitch *s, GParamSpec *p, gpointer data)
     g_autoptr(GError) e = NULL;
     bool on = gtk_switch_get_active(s);
     if (on == autostart_get() || autostart_set(on, &e))
+        return;
+    toast("That did not work: %s", e->message);
+    gtk_switch_set_active(s, !on);
+}
+
+static void launcher_switched(GtkSwitch *s, GParamSpec *p, gpointer data)
+{
+    g_autoptr(GError) e = NULL;
+    bool on = gtk_switch_get_active(s);
+    if (on == launcher_get() || launcher_set(on, &e))
         return;
     toast("That did not work: %s", e->message);
     gtk_switch_set_active(s, !on);
@@ -155,6 +172,7 @@ static void mount_dir_clicked(GtkButton *b, gpointer data)
 static void closed(GtkWidget *w, gpointer data)
 {
     win = NULL;
+    g_clear_pointer(&switches, g_ptr_array_unref);
 }
 
 static gboolean escape(GtkWidget *w, GVariant *args, gpointer data)
@@ -192,6 +210,8 @@ void prefs_show(void)
         return;
     }
     win = GTK_WINDOW(gtk_window_new());
+    switches = g_ptr_array_new();
+    window_with_icon(GTK_WIDGET(win));
     GtkWidget *box = vbox(0), *page = vbox(8), *scroll = gtk_scrolled_window_new();
     GtkWidget *header = header_new(HEADER_ALONE), *card, *w;
     gtk_widget_add_css_class(GTK_WIDGET(win), "tuxfs");
@@ -252,7 +272,8 @@ void prefs_show(void)
     add_switch(card, "Remove traces of mounted vaults",
                "Preview pictures and lists of recently used files that other programs "
                "make of them.", &settings.remove_traces);
-    add_switch(card, "Opening files with other programs", NULL,
+    add_switch(card, "Opening files with other programs",
+               "Such a program can use that file, but sees nothing else of the vault.",
                &settings.allow_open_with);
     add_switch(card, "Exporting files", NULL, &settings.allow_export);
     add_switch(card, "Saving keys in the keyring",
@@ -266,7 +287,16 @@ void prefs_show(void)
     gtk_box_append(GTK_BOX(card), row_new("Folder for mounted vaults", NULL, w));
     add_switch(card, "Offer to wipe imported originals",
                "Asks after each import whether the unencrypted files should go.",
-               &settings.offer_wipe);
+               &settings.ask_to_wipe);
+    if (launcher_possible()) {
+        w = gtk_switch_new();
+        gtk_switch_set_active(GTK_SWITCH(w), launcher_get());
+        g_signal_connect(w, "notify::active", G_CALLBACK(launcher_switched), NULL);
+        gtk_box_append(GTK_BOX(card),
+                       row_new("Entry in the applications menu",
+                               "Then the desktop also knows the icon of this AppImage, and "
+                               "that it opens vault files.", w));
+    }
     w = gtk_button_new_with_label("Show");
     gtk_actionable_set_action_name(GTK_ACTIONABLE(w), "app.keys");
     gtk_box_append(GTK_BOX(card), row_new("Keyboard shortcuts", NULL, w));

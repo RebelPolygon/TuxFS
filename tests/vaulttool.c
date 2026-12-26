@@ -748,9 +748,13 @@ static int do_op(Vault *v, Vault *other, char **a)
     return bad;
 }
 
-/* Changes behind the back of the mounted folder, as TuxFS's own window makes them. */
+static Mount *mounted;
+
+/* Changes behind the back of the mounted folder, as TuxFS's own window makes them. And "use":
+ * whether programs have used what is in it. */
 static gpointer mount_commands(gpointer v)
 {
+    static const char *const uses[] = {"unused", "in use", "done"};
     char line[1000];
     ssize_t len;
     /* One line at a time. Not by stdio, whose lock would keep exit() waiting. */
@@ -758,6 +762,11 @@ static gpointer mount_commands(gpointer v)
         line[len] = 0;
         g_auto(GStrv) a = g_strsplit(g_strchomp(line), " ", 3);
         guint n = g_strv_length(a);
+        if (n == 1 && !strcmp(a[0], "use")) {
+            puts(uses[mount_use(mounted)]);
+            fflush(stdout);
+            continue;
+        }
         int r = n == 3 && !strcmp(a[0], "mv")      ? vault_rename(v, a[1], a[2], 0)
                 : n == 3 && !strcmp(a[0], "store") ? vault_store(v, a[1], a[2], strlen(a[2]))
                 : n == 2 && !strcmp(a[0], "rm")    ? vault_unlink(v, a[1])
@@ -946,14 +955,17 @@ int main(int argc, char **argv)
             ;
     } else if (!strcmp(cmd, "churn")) {
         churn(v, (guint32)seed);
-    } else if (!strcmp(cmd, "mount")) {     /* until SIGTERM */
+    } else if (!strcmp(cmd, "mount")) {     /* until SIGTERM; with FILES, only these of the folder IN */
         sigset_t set;
         int sig;
         sigemptyset(&set);
         sigaddset(&set, SIGTERM);
         sigaddset(&set, SIGINT);
         pthread_sigmask(SIG_BLOCK, &set, NULL);
-        Mount *m = mount_new(v, argv[3], "test vault", NULL, NULL, &e);
+        g_auto(GStrv) files = g_getenv("FILES") ? g_strsplit(g_getenv("FILES"), "\n", 0) : NULL;
+        Mount *m = files ? mount_files(v, g_getenv("IN"), files, argv[3], "test files", NULL, NULL, &e)
+                         : mount_new(v, argv[3], "test vault", NULL, NULL, &e);
+        mounted = m;
         if (!m)
             die("mount: %s", e->message);
         puts("ready");

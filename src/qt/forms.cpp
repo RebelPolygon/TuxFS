@@ -42,7 +42,7 @@ public:
     Entries(const QString &title, const QString &body, const QString &ok, TfVault *tv);
     std::function<void()> submit;
     /* One below the other, each with its label. */
-    void field(const QString &label, QWidget *w) { fields->addRow(label, w); }
+    void field(const QString &label, QWidget *w);
     void addNewPassword(const QString &label);
     void addMore(const QString &title);         /* the fields after this unfold */
     bool newPasswordOk();
@@ -80,13 +80,27 @@ Entries::Entries(const QString &title, const QString &body, const QString &ok, T
       problem(new MessageBar(MessageBar::Bad, {})), spinner(new Spinner)
 {
     fields = new QFormLayout(all);
-    fields->setContentsMargins(0, 0, 0, 0);
+    fields->setContentsMargins(0, 4, 0, 0);
     fields->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    fields->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    fields->setHorizontalSpacing(16);
+    fields->setVerticalSpacing(14);
     add(all);
     outer->insertWidget(1, problem);
     problem->hide();
     row->insertWidget(0, spinner);
     spinner->hide();
+}
+
+/* The label is level with the first line of what it belongs to. */
+void Entries::field(const QString &label, QWidget *w)
+{
+    auto *l = new QLabel(label);
+    l->setBuddy(w);
+    if (!label.isEmpty())
+        l->setMinimumHeight(QLineEdit().sizeHint().height());
+    fields->addRow(l, w);
+    fields->setAlignment(l, Qt::AlignRight | Qt::AlignTop);
 }
 
 void Entries::begin(QWidget *start)
@@ -165,10 +179,11 @@ void Entries::addNewPassword(const QString &label)
     verdict = small_label();
     verdict->setWordWrap(false);
     column->setContentsMargins(0, 0, 0, 0);
-    column->setSpacing(2);
+    column->setSpacing(6);
     column->addWidget(first);
     column->addWidget(how);
     line->setContentsMargins(0, 0, 0, 0);
+    line->setSpacing(12);
     line->addWidget(meter, 1);
     line->addWidget(verdict);
     first->setAccessibleName(label);
@@ -351,77 +366,64 @@ private:
     void showPlace();
     void showCiphers();
     void askPlace();
-    static QWidget *choice(QRadioButton *b, const QString &text);
     VaultType type() const { return cryfs->isChecked() ? VAULT_CRYFS : VAULT_GOCRYPTFS; }
     QByteArray    folder = g_get_home_dir();    /* the one it goes into */
-    QLineEdit    *name;
-    QLabel       *place;
-    QRadioButton *in_folder, *in_file, *gocryptfs, *cryfs;
+    QLineEdit    *name, *place;
+    OptionCard   *in_folder, *in_file, *gocryptfs, *cryfs;
     QCheckBox    *save, *plain_names, *repair;
     QComboBox    *cipher;
 };
 
-QWidget *CreateForm::choice(QRadioButton *b, const QString &text)
+/* Side by side. */
+static QWidget *cards(OptionCard *a, OptionCard *b, QObject *group_of)
 {
-    auto *box = new QWidget;
-    auto *column = new QVBoxLayout(box);
-    QLabel *about = small_label(text);
-    const QStyle *s = b->style();
-    about->setIndent(0);
-    about->setContentsMargins(s->pixelMetric(QStyle::PM_ExclusiveIndicatorWidth) +
-                                  s->pixelMetric(QStyle::PM_RadioButtonLabelSpacing), 0, 0, 0);
-    b->setAccessibleDescription(text);
-    column->setContentsMargins(0, 0, 0, 0);
-    column->setSpacing(0);
-    column->addWidget(b);
-    column->addWidget(about);
-    return box;
+    auto *both = new QWidget;
+    auto *row = new QHBoxLayout(both);
+    auto *group = new QButtonGroup(group_of);
+    row->setContentsMargins(0, 0, 0, 0);
+    row->setSpacing(10);
+    for (OptionCard *c : {a, b}) {
+        row->addWidget(c, 1);
+        group->addButton(c);
+    }
+    a->setChecked(true);
+    return both;
 }
 
 CreateForm::CreateForm()
     : Entries("Create a vault", {}, "Create", nullptr), name(new QLineEdit),
-      place(small_label()), in_folder(new QRadioButton("A folder")),
-      in_file(new QRadioButton("One file")), gocryptfs(new QRadioButton("gocryptfs")),
-      cryfs(new QRadioButton("CryFS")), save(new QCheckBox("Save the key in the keyring")),
+      place(new QLineEdit),
+      in_folder(new OptionCard("A folder", "The usual way. Every program for these formats can "
+                                           "use it.")),
+      in_file(new OptionCard("One file", "Easy to move or to send. Takes longer to open and to "
+                                         "lock.")),
+      gocryptfs(new OptionCard("gocryptfs", "Fast. Hides names and contents, but not file "
+                                            "sizes and how folders are nested.")),
+      cryfs(new OptionCard("CryFS", "Slower. Also hides sizes and folder structure, and "
+                                    "notices when old files are put back.")),
+      save(new QCheckBox("Save the key in the keyring")),
       plain_names(new QCheckBox("Leave file names readable")),
       repair(new QCheckBox("Keep repair data (about 10 % more space)")),
       cipher(new QComboBox)
 {
-    auto *where = new QWidget, *kinds = new QWidget, *formats = new QWidget;
-    auto *line = new QHBoxLayout(where), *row_of_kinds = new QHBoxLayout(kinds);
-    auto *column = new QVBoxLayout(formats);
-    auto *change = new QPushButton("Change place…");
-    auto *kind = new QButtonGroup(this), *format = new QButtonGroup(this);
+    auto *where = new QWidget;
+    auto *line = new QHBoxLayout(where);
+    auto *change = new QPushButton(::icon("folder"), "Choose…");
+    setLetters(84);
     name->setPlaceholderText("For example: Personal");
     name->setAccessibleName("Name");
-    place->setWordWrap(false);
-    place->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    place->setReadOnly(true);
+    place->setFocusPolicy(Qt::ClickFocus);
+    place->setAccessibleName("Place");
+    change->setAccessibleName("Choose the place");
     line->setContentsMargins(0, 0, 0, 0);
+    line->setSpacing(10);
     line->addWidget(place, 1);
     line->addWidget(change);
     field("Name", name);
-    field({}, where);
-
-    in_folder->setToolTip("The usual way. Every program for these formats can use it.");
-    in_file->setToolTip("Easy to move or to send. Takes longer to open and to lock.");
-    row_of_kinds->setContentsMargins(0, 0, 0, 0);
-    row_of_kinds->addWidget(in_folder);
-    row_of_kinds->addWidget(in_file);
-    row_of_kinds->addStretch();
-    in_folder->setChecked(true);
-    kind->addButton(in_folder);
-    kind->addButton(in_file);
-    field("Keep it in", kinds);
-
-    column->setContentsMargins(0, 0, 0, 0);
-    column->addWidget(choice(gocryptfs, "Fast. Hides names and contents, but not file sizes "
-                                        "and how folders are nested."));
-    column->addWidget(choice(cryfs, "Slower. Also hides sizes and folder structure, and "
-                                    "notices when old files are put back."));
-    gocryptfs->setChecked(true);
-    format->addButton(gocryptfs);
-    format->addButton(cryfs);
-    field("Format", formats);
+    field("Place", where);
+    field("Keep it in", cards(in_folder, in_file, this));
+    field("Format", cards(gocryptfs, cryfs, this));
 
     addNewPassword("Password");
     save->setToolTip("Unlock without the password while you are logged in. What is stored is a "
@@ -437,8 +439,8 @@ CreateForm::CreateForm()
     field({}, repair);
 
     connect(name, &QLineEdit::textChanged, this, [this] { showPlace(); });
-    connect(in_file, &QRadioButton::toggled, this, [this] { showPlace(); });
-    connect(cryfs, &QRadioButton::toggled, this, [this] { showCiphers(); });
+    connect(in_file, &OptionCard::toggled, this, [this] { showPlace(); });
+    connect(cryfs, &OptionCard::toggled, this, [this] { showCiphers(); });
     connect(change, &QPushButton::clicked, this, [this] { askPlace(); });
     submit = [this] { create(); };
     showPlace();
@@ -543,7 +545,8 @@ static void repair_data_show(TfVault *v)
     }
     amount->setCurrentIndex(now);
     amount->setAccessibleName("Extra space");
-    form->setContentsMargins(0, 0, 0, 0);
+    form->setContentsMargins(0, 4, 0, 0);
+    form->setHorizontalSpacing(16);
     form->addRow("Extra space", amount);
     if (have)
         labels.insert(1, "Check and repair…");

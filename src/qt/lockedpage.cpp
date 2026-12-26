@@ -16,6 +16,8 @@ static QVBoxLayout *middle_of(QWidget *page, int letters)
     grid->addWidget(box, 1, 0);
     grid->setRowStretch(2, 3);
     column->setContentsMargins(0, 0, 0, 0);
+    column->setSpacing(8);
+    grid->setContentsMargins(24, 24, 24, 24);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setWidgetResizable(true);
     scroll->setWidget(inner);
@@ -31,11 +33,75 @@ static QLabel *centered(QLabel *l)
     return l;
 }
 
+/* Text in the middle whose lines are about equally long, so that no single word ends up below
+ * the others. */
+class Paragraph : public QLabel {
+public:
+    explicit Paragraph(const QString &text) : QLabel(text) { setWordWrap(true); }
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        const int how = int(Qt::AlignHCenter) | int(Qt::TextWordWrap);
+        const auto high = [this, how](int w) {
+            return fontMetrics().boundingRect(QRect(0, 0, w, 10000), how, text()).height();
+        };
+        const int needed = high(width());
+        int few = width() / 2, many = width();
+        while (many - few > 4) {
+            const int half = (few + many) / 2;
+            (high(half) == needed ? many : few) = half;
+        }
+        QPainter(this).drawText(QRect((width() - many) / 2, 0, many, height()), how, text());
+    }
+};
+
+/* The folder icons of some themes can hardly be seen in the dark. */
+class Emblem : public QWidget {
+public:
+    Emblem() { setFixedSize(96, 96); }
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        const QColor accent = palette().color(QPalette::Active, QPalette::Highlight);
+        const QColor text = palette().color(QPalette::Active, QPalette::WindowText);
+        const int side = 44;
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen);
+        p.setBrush(mix(accent, palette().color(QPalette::Window), 0.24));
+        p.drawEllipse(rect());
+        p.drawPixmap(QRect((width() - side) / 2, (height() - side) / 2 - 1, side, side),
+                     glyph("lock", qRound(side * devicePixelRatioF()), mix(text, accent, 0.72)));
+    }
+};
+
+/* A page without files. Vaults can be dropped on it. */
+class PlainPage : public Page {
+public:
+    PlainPage(Kind k, TfVault *v) : Page(k, v, "") { setAcceptDrops(true); }
+protected:
+    void dragEnterEvent(QDragEnterEvent *e) override
+    {
+        if (!e->mimeData()->hasUrls() || parcel_in(e->mimeData()))
+            return;
+        e->setDropAction(Qt::CopyAction);
+        e->accept();
+    }
+    void dropEvent(QDropEvent *e) override
+    {
+        GSList *files = files_in(e->mimeData());
+        files_dropped_outside(tv, files);
+        g_slist_free_full(files, g_object_unref);
+        e->setDropAction(Qt::CopyAction);
+        e->accept();
+    }
+};
+
 /* ======================================================================== */
 /* A locked vault                                                            */
 /* ======================================================================== */
 
-class LockedPage : public Page {
+class LockedPage : public PlainPage {
 public:
     explicit LockedPage(TfVault *tv);
     void takeFocus() override;
@@ -46,9 +112,10 @@ private:
     void ended(const GError *error);
     void showState();
     void showStep();
-    QLabel      *name, *place, *about;
+    QLabel      *name, *about, *place;
     MessageBar  *missing, *problem;
-    QPushButton *use_key, *button, *reset;
+    QPushButton *use_key, *button;
+    LinkButton  *reset;
     PasswordEdit *password;
     QCheckBox   *save;
     Spinner     *spinner;
@@ -57,8 +124,8 @@ private:
 };
 
 LockedPage::LockedPage(TfVault *v)
-    : Page(Locked, v, ""), name(centered(heading({}, 1.5))), place(centered(small_label())),
-      about(centered(small_label())),
+    : PlainPage(Locked, v), name(centered(heading({}, 1.7))), about(centered(text_label({}, true))),
+      place(centered(small_label())),
       missing(new MessageBar(MessageBar::Warning,
                              v->packed
                                  ? "The vault's file is not there. Is a drive not connected, "
@@ -67,31 +134,35 @@ LockedPage::LockedPage(TfVault *v)
                                    "connected, or was it moved?")),
       problem(new MessageBar(MessageBar::Bad, {})),
       use_key(new QPushButton(::icon("key"), "Unlock with the saved key")),
-      button(new QPushButton("Unlock")), reset(new QPushButton("Forgot the password?")),
+      button(new QPushButton("Unlock")), reset(new LinkButton("Forgot the password?")),
       password(new PasswordEdit), save(new QCheckBox("Save the key in the keyring")),
       spinner(new Spinner(20))
 {
-    QVBoxLayout *column = middle_of(this, 48);
-    auto *sign = centered(new QLabel);
+    QVBoxLayout *column = middle_of(this, 52);
     auto *row = new QHBoxLayout;
-    const QIcon folder = QIcon::fromTheme("folder-encrypted", ::icon("lock"));
-    sign->setPixmap(folder.pixmap(QSize(64, 64), devicePixelRatioF()));
     password->setPlaceholderText("Password");
     password->setAccessibleName("Password");
-    reset->setFlat(true);
     problem->hide();
+    row->setSpacing(10);
     row->addWidget(password, 1);
     row->addWidget(button);
-    for (QWidget *w : {(QWidget *)sign, (QWidget *)name, (QWidget *)place, (QWidget *)about})
-        column->addWidget(w);
+    column->addWidget(new Emblem, 0, Qt::AlignCenter);
     column->addSpacing(8);
+    column->addWidget(name);
+    column->addWidget(about);
+    column->addWidget(place);
+    column->addSpacing(20);
     column->addWidget(missing);
     column->addWidget(problem);
     column->addWidget(use_key);
     column->addLayout(row);
+    column->addSpacing(2);
     column->addWidget(save);
-    column->addWidget(spinner, 0, Qt::AlignCenter);
-    column->addWidget(reset, 0, Qt::AlignCenter);
+    column->addSpacing(12);
+    auto *last = new QGridLayout;               /* one or the other */
+    last->addWidget(spinner, 0, 0, Qt::AlignCenter);
+    last->addWidget(reset, 0, 0, Qt::AlignCenter);
+    column->addLayout(last);
     QSizePolicy keep = spinner->sizePolicy();
     keep.setRetainSizeWhenHidden(true);
     spinner->setSizePolicy(keep);
@@ -153,7 +224,7 @@ void LockedPage::showState()
     use_key->setDefault(key);
     use_key->setVisible(key);
     save->setVisible(settings.allow_saved_keys && !key);
-    reset->setVisible(tv->type == VAULT_GOCRYPTFS);
+    reset->setVisible(tv->type == VAULT_GOCRYPTFS && !tv->busy);
 }
 
 void LockedPage::unlock(bool with_key)
@@ -207,7 +278,7 @@ Page *locked_page(TfVault *tv)
 /* Without any vault                                                         */
 /* ======================================================================== */
 
-class WelcomePage : public Page {
+class WelcomePage : public PlainPage {
 public:
     WelcomePage();
     void takeFocus() override { create->setFocus(); }
@@ -216,28 +287,30 @@ private:
 };
 
 WelcomePage::WelcomePage()
-    : Page(Welcome, nullptr, ""), create(new QPushButton(::icon("add"), "Create a vault"))
+    : PlainPage(Welcome, nullptr), create(new QPushButton(::icon("add"), "Create a vault"))
 {
     QVBoxLayout *column = middle_of(this, 70);
     auto *sign = centered(new QLabel);
     auto *row = new QHBoxLayout;
     auto *add = new QPushButton(::icon("document-open-folder"), "Add an existing one");
-    auto *file = new QPushButton("Open a vault file (.tuxvault)");
+    auto *file = new LinkButton("Open a vault file (.tuxvault)");
     sign->setPixmap(QIcon(":/icons/app.png").pixmap(QSize(128, 128), devicePixelRatioF()));
     create->setDefault(true);
-    file->setFlat(true);
+    row->setSpacing(12);
     row->addStretch();
     row->addWidget(create);
     row->addWidget(add);
     row->addStretch();
     column->addWidget(sign);
-    column->addWidget(centered(heading("Welcome to TuxFS", 1.6)));
-    column->addWidget(centered(text_label(
+    column->addSpacing(8);
+    column->addWidget(centered(heading("Welcome to TuxFS", 1.8)));
+    column->addWidget(new Paragraph(
         "A vault is a folder of encrypted files, in the gocryptfs or CryFS format. You can "
         "look at them right here without a decrypted copy ever touching the disk, or mount "
-        "the vault as a normal folder.")));
-    column->addSpacing(12);
+        "the vault as a normal folder."));
+    column->addSpacing(20);
     column->addLayout(row);
+    column->addSpacing(4);
     column->addWidget(file, 0, Qt::AlignCenter);
     connect(create, &QPushButton::clicked, this, [] { front_form(FORM_CREATE, nullptr); });
     connect(add, &QPushButton::clicked, this, [] { add_existing_show(); });

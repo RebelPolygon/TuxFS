@@ -5,6 +5,15 @@
 #include "files.h"
 #include "front.h"
 
+/* "Copying “film.mkv”", or how many it is. */
+static char *doing(const char *verb, char *const *paths, guint n)
+{
+    char items[32];
+    g_autofree char *name = n == 1 ? display_name(vault_path_name(paths[0])) : NULL;
+    return name && *name ? g_strdup_printf("%s “%s”", verb, name)
+                         : g_strdup_printf("%s %s", verb, format_items(n, items));
+}
+
 /* ---- cut, copied and dragged files --------------------------------------------------- */
 
 Parcel *parcel_new(TfVault *tv, char *const *paths, bool cut)
@@ -63,7 +72,6 @@ bool parcel_fits(const Parcel *p, TfVault *to, const char *dest, bool *move)
 
 bool parcel_deliver(const Parcel *p, TfVault *to, const char *dest, bool move, bool pasted)
 {
-    char n[32];
     g_autoptr(GPtrArray) paths = g_ptr_array_new();
     if (!p->tv->vault || p->tv->vault != p->vault) {
         toast("The vault these files come from was locked");
@@ -85,8 +93,8 @@ bool parcel_deliver(const Parcel *p, TfVault *to, const char *dest, bool move, b
             toast("Already in this folder");
         return false;
     }
-    g_autofree char *what = g_strdup_printf(move ? "Moving %s" : "Copying %s",
-                                            format_items(paths->len, n));
+    g_autofree char *what = doing(move ? "Moving" : "Copying", (char **)paths->pdata,
+                                  paths->len);
     g_ptr_array_add(paths, NULL);
     activity_start(move ? OP_MOVE : OP_COPY, p->tv, (char **)paths->pdata, to, dest, what);
     return true;
@@ -111,13 +119,12 @@ void clip_set(Parcel *p)
 
 /* ---- from and to the computer ---------------------------------------------------------- */
 
-void files_import(TfVault *to, GSList *files, const char *dest)
+static void import(TfVault *to, GSList *files, const char *dest)
 {
     g_autoptr(GPtrArray) paths = g_ptr_array_new_with_free_func(g_free);
     /* What lies in a mounted vault is copied from vault to vault: TfVault* -> paths */
     g_autoptr(GHashTable) inside = g_hash_table_new_full(
         NULL, NULL, NULL, (GDestroyNotify)g_ptr_array_unref);
-    char n[32];
     bool remote = false;
     for (GSList *l = files; l; l = l->next) {
         char *p = g_file_get_path(l->data), *inner = NULL;
@@ -139,8 +146,8 @@ void files_import(TfVault *to, GSList *files, const char *dest)
     GHashTableIter it;
     gpointer from, list;
     for (g_hash_table_iter_init(&it, inside); g_hash_table_iter_next(&it, &from, &list);) {
-        g_autofree char *copying = g_strdup_printf(
-            "Copying %s", format_items(((GPtrArray *)list)->len, n));
+        g_autofree char *copying = doing("Copying", (char **)((GPtrArray *)list)->pdata,
+                                         ((GPtrArray *)list)->len);
         g_ptr_array_add(list, NULL);
         activity_start(OP_COPY, from, (char **)((GPtrArray *)list)->pdata, to, dest, copying);
     }
@@ -148,9 +155,93 @@ void files_import(TfVault *to, GSList *files, const char *dest)
         toast("Only files on this computer can be imported");
     if (!paths->len)
         return;
-    g_autofree char *what = g_strdup_printf("Importing %s", format_items(paths->len, n));
+    g_autofree char *what = doing("Importing", (char **)paths->pdata, paths->len);
     g_ptr_array_add(paths, NULL);
     activity_start(OP_COPY, NULL, (char **)paths->pdata, to, dest, what);
+}
+
+/* A vault that is dropped among files. */
+typedef struct {
+    TfVault *to;
+    Vault   *vault;
+    GSList  *files;
+    char    *dest;
+} Nested;
+
+static void nested_answered(int response, unsigned checked, gpointer data)
+{
+    Nested *n = data;
+    if (response == 2)
+        vaults_add_files(n->files);
+    else if (response == 1 && n->to->vault == n->vault)
+        import(n->to, n->files, n->dest);
+    g_object_unref(n->to);
+    vault_unref(n->vault);
+    g_slist_free_full(n->files, g_object_unref);
+    g_free(n->dest);
+    g_free(n);
+}
+
+static void ask_nested(TfVault *to, GSList *vaults, const char *dest)
+{
+    const guint count = g_slist_length(vaults);
+    g_autofree char *path = g_file_get_path(vaults->data), *base = g_path_get_basename(path);
+    g_autofree char *name = display_name(base);
+    /* The name also gets on a button. */
+    g_autofree char *start = g_utf8_strlen(to->name, -1) > 24
+                                 ? g_utf8_substring(to->name, 0, 22) : NULL;
+    g_autofree char *into = g_strdup_printf("“%s%s”", start ? start : to->name,
+                                            start ? "…" : "");
+    g_autofree char *title = count == 1 ? g_strdup_printf("“%s” is a vault", name)
+                                        : g_strdup_printf("%u of these are vaults", count);
+    g_autofree char *body = g_strdup_printf(
+        count == 1 ? "Do you want to open it, or put it into %s like any other %s?"
+                   : "Do you want to open them, or put them into %s like any other files?%s",
+        into, count > 1 ? "" : g_file_test(path, G_FILE_TEST_IS_DIR) ? "folder" : "file");
+    g_autofree char *put = g_strdup_printf("Put into %s", into);
+    Nested *n = g_new0(Nested, 1);
+    n->to = g_object_ref(to);
+    n->vault = vault_ref(to->vault);
+    n->files = vaults;
+    n->dest = g_strdup(dest);
+    const Question q = {
+        .title = title,
+        .body = body,
+        .labels = {"Cancel", put, count == 1 ? "Open as a vault" : "Open as vaults"},
+        .about = to->vault,
+    };
+    front_ask(&q, nested_answered, n);
+}
+
+/* Vaults that were dropped here were rather meant for the list of vaults. */
+void files_import(TfVault *to, GSList *files, const char *dest)
+{
+    GSList *vaults = NULL, *others = NULL;
+    for (GSList *l = files; l; l = l->next) {
+        g_autofree char *path = g_file_get_path(l->data), *inner = NULL;
+        /* What lies in an open vault already is there on purpose. */
+        const bool ask = path && !vaults_mounted_at(path, &inner) &&
+                         vault_type_at(path) != VAULT_UNKNOWN;
+        GSList **where = ask ? &vaults : &others;
+        *where = g_slist_prepend(*where, ask ? g_object_ref(l->data) : l->data);
+    }
+    others = g_slist_reverse(others);
+    if (others)
+        import(to, others, dest);
+    g_slist_free(others);
+    if (vaults)
+        ask_nested(to, g_slist_reverse(vaults), dest);
+}
+
+void files_dropped_outside(TfVault *tv, GSList *files)
+{
+    if (vaults_add_files(files))
+        return;
+    if (tv)
+        toast("“%s” is locked. Unlock it, then drop the files again.", tv->name);
+    else
+        tell("There is no vault among these",
+             "To put files into a vault, open it first, then drop them on it.");
 }
 
 /* NULL-terminated */
@@ -177,11 +268,11 @@ static bool still_there(const Parcel *p)
 static void export_to(const char *path, gpointer data)
 {
     Parcel *p = data;
-    char n[32];
     if (path && still_there(p)) {
-        g_autofree char *what = g_strdup_printf(
-            "Exporting %s", format_items(g_strv_length(p->paths), n));
+        g_autofree char *what = doing("Exporting", p->paths, g_strv_length(p->paths));
         activity_start(OP_COPY, p->tv, p->paths, NULL, path, what);
+    } else if (path) {
+        toast("The vault these files come from was locked");
     }
     parcel_unref(p);
 }
@@ -196,10 +287,8 @@ void files_export(TfVault *tv, const GPtrArray *files)
 static void delete_answered(int response, unsigned checked, gpointer data)
 {
     Parcel *p = data;
-    char n[32];
     if (response == 1 && still_there(p)) {
-        g_autofree char *what = g_strdup_printf(
-            "Deleting %s", format_items(g_strv_length(p->paths), n));
+        g_autofree char *what = doing("Deleting", p->paths, g_strv_length(p->paths));
         activity_start(OP_DELETE, p->tv, p->paths, NULL, NULL, what);
     }
     parcel_unref(p);

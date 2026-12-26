@@ -20,7 +20,10 @@ void front_show(void);              /* the window, in front of others */
 void front_hide(void);
 /* Whether a dialog is open, maybe without the window. */
 bool front_has_dialogs(void);
+bool front_has_focus(void);         /* the user is working in one of our windows */
 void front_end(void);               /* ends the program; asks nothing */
+/* Settings were changed, maybe in another TuxFS. */
+void front_settings_changed(void);
 /* Something would be lost if the user logged out now, which should be prevented as far as
  * the desktop has a way for that. why: NULL if there is nothing (any more). work: the
  * computer should not go to sleep either. */
@@ -96,6 +99,9 @@ bool  front_rescue(TfVault *tv, char **kept);
 void front_activity_begin(ActivityView *a);
 void front_activity_update(ActivityView *a);    /* several times a second */
 void front_activity_end(ActivityView *a);
+/* How far all of them are together, for the title of the window: task bars show it. -1: there
+ * is nothing to tell (any more). */
+void front_progress(int percent);
 
 /* ---- pictures ---- */
 

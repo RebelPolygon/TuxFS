@@ -5,6 +5,8 @@
  * mounted folder, or changes cannot be written. There is never more than one question at
  * a time. When locking, vaults without a question do not wait for the others. Before
  * quitting, everything is asked first, so that "Cancel" leaves all as it was. */
+#include <glib/gstdio.h>
+
 #include "app.h"
 #include "front.h"
 
@@ -30,6 +32,8 @@ typedef struct {
 } Leave;
 
 static Leave *current;              /* only one at a time */
+static bool out_of_sight;           /* the window, while the vaults are being locked */
+static guint sight_timer;
 
 static void leaver_free(gpointer data)
 {
@@ -68,6 +72,53 @@ static Leaver *leaver_of(TfVault *tv)
             return l;
     }
     return NULL;
+}
+
+/* ---- the window ------------------------------------------------------------------------ */
+
+#define PATIENCE 1500               /* milliseconds */
+#define LARGE    (100 << 20)        /* bytes */
+
+static void back_in_sight(void)
+{
+    g_clear_handle_id(&sight_timer, g_source_remove);
+    if (out_of_sight || background_is_on())
+        app_show();
+    out_of_sight = false;
+}
+
+static gboolean takes_longer(gpointer data)
+{
+    sight_timer = 0;
+    back_in_sight();
+    return G_SOURCE_REMOVE;
+}
+
+/* The file of such a vault has to be written anew, which shows how far it is. */
+static bool much_to_write(TfVault *tv)
+{
+    GStatBuf st;
+    return tv->packed && vault_generation(tv->vault) && !g_stat(tv->path, &st) &&
+           st.st_size > LARGE;
+}
+
+/* When nothing is left to ask, the window goes first and the vaults are locked then: nobody
+ * wants to see how their pages turn into forms for unlocking. But if that takes its time,
+ * the window comes back, as the computer or a drive had better stay on until it is done. */
+static void vanish(void)
+{
+    if (background_is_on())
+        return;
+    for (guint i = 0; !out_of_sight && i < current->all->len; i++) {
+        const Leaver *l = current->all->pdata[i];
+        if (l->tv->vault && much_to_write(l->tv))
+            return;
+    }
+    if (!out_of_sight)
+        front_hide();
+    out_of_sight = true;
+    if (!sight_timer)
+        sight_timer = g_timeout_add(PATIENCE, takes_longer, NULL);
 }
 
 /* ---- questions -------------------------------------------------------------------- */
@@ -141,8 +192,7 @@ static void ask_now(Leaver *l)
     const char *then = quit ? "quit" : "lock";
     g_autofree char *title = NULL, *body = NULL, *button = NULL, *save = NULL;
     Question q = {.labels = {"Cancel"}, .destructive = true};
-    if (background_is_on())
-        app_show();
+    back_in_sight();
     current->asking = true;
     if (l->ask == ASK_TEXT) {
         g_autofree char *name = front_unsaved_name(l->tv);
@@ -158,14 +208,12 @@ static void ask_now(Leaver *l)
                                "will be missing.", l->tv->name);
         q.labels[1] = "Stop and lock";
     } else if (l->ask == ASK_USERS) {
-        g_auto(GStrv) users = l->tv->mount ? mount_users(l->tv->mount) : NULL;
-        g_autofree char *names = users ? g_strjoinv(", ", users) : g_strdup("");
+        g_autofree char *names = vault_users(l->tv);
         title = g_strdup_printf("“%s” is in use by other programs", l->tv->name);
         /* Names what keeps the folder busy, as "device is busy" helps nobody. */
         body = g_strdup_printf("%s%sClose the files there first. Going on anyway takes them "
                                "away from those programs, and unsaved work may be lost.",
-                               names, *names ? " still has files open in the mounted "
-                                               "folder. " : "");
+                               names, *names ? " still has files of it open. " : "");
         q.labels[1] = button = g_strdup_printf("%s anyway", quit ? "Quit" : "Lock");
     } else {
         title = g_strdup_printf("The last changes to “%s” could not be written", l->tv->name);
@@ -190,7 +238,7 @@ static void locked(TfVault *tv, GError *error, gpointer data)
         return;
     }
     l->locking = false;
-    if (g_error_matches(error, G_IO_ERROR, G_IO_ERROR_BUSY) && tv->mount) {
+    if (g_error_matches(error, G_IO_ERROR, G_IO_ERROR_BUSY) && vault_is_out(tv)) {
         l->ask = ASK_USERS;
     } else if (g_error_matches(error, VAULT_ERROR, VAULT_ERROR_UNWRITTEN)) {
         g_free(l->why);
@@ -200,6 +248,7 @@ static void locked(TfVault *tv, GError *error, gpointer data)
         l->ready = true;
         if (error) {                /* it is locked, but not all is well */
             current->stays = true;
+            back_in_sight();
             vault_tell_error(tv, error);
         }
     }
@@ -222,6 +271,7 @@ static void lock(Leaver *l)
 {
     if (l->ready || l->ask || l->saving || l->locking)
         return;
+    vault_stop_waiting(l->tv);
     if (l->tv->busy) {
         wait_a_moment();
     } else if (!l->tv->vault) {
@@ -245,7 +295,12 @@ static void finish(bool stays)
     }
     g_ptr_array_unref(l->all);
     g_free(l);
-    if (then == LEAVE_HIDE && !background_begin(false))
+    if (then == LEAVE_STAY && out_of_sight)
+        back_in_sight();
+    g_clear_handle_id(&sight_timer, g_source_remove);
+    if (then == LEAVE_HIDE && background_begin(false))
+        out_of_sight = false;       /* it knows how to bring the window back */
+    else if (then == LEAVE_HIDE)
         leave_all(LEAVE_QUIT);      /* the last mounted vault is gone by now */
     else if (then == LEAVE_QUIT)
         front_end();
@@ -258,8 +313,7 @@ static void go_on(void)
         return;
     if (quitting() && !current->stop && activity_running(NULL)) {
         current->asking = true;
-        if (background_is_on())
-            app_show();
+        back_in_sight();
         Question q = {
             .title = "Files are still being processed",
             .body = "Quitting stops that. Files that are not finished will be missing.",
@@ -278,6 +332,8 @@ static void go_on(void)
         activity_cancel(NULL);
         current->stop = current->stopped = true;    /* what comes now is wanted */
     }
+    if (current->then != LEAVE_STAY && !open_questions)
+        vanish();
     for (guint i = 0; i < current->all->len; i++) {
         Leaver *l = current->all->pdata[i];
         if (current->then == LEAVE_STAY || !open_questions)
@@ -330,7 +386,7 @@ static void leave_some(bool only_open, bool not_mounted, LeaveThen then)
         g_autoptr(TfVault) tv = g_list_model_get_item(vaults(), i);
         if (only_open && !tv->vault)
             continue;
-        if (not_mounted && (tv->mount || tv->busy || activity_running(tv)))
+        if (not_mounted && (vault_is_out(tv) || tv->busy || activity_running(tv)))
             continue;
         g_ptr_array_add(a, g_object_ref(tv));
     }

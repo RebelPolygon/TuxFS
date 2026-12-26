@@ -160,8 +160,11 @@ bool    parcel_deliver(const Parcel *p, TfVault *to, const char *dest, bool move
 void    clip_set(Parcel *p);
 Parcel *clip_get(void);
 
-/* files: of GFile */
+/* files: of GFile. If there are vaults among them, it asks whether to open them instead. */
 void    files_import(TfVault *to, GSList *files, const char *dest);
+/* Dropped where no files are shown: only good for vaults. tv: the locked one that is shown
+ * there, or NULL. */
+void    files_dropped_outside(TfVault *tv, GSList *files);
 /* These ask first. The arrays are of TfFile. */
 void    files_export(TfVault *tv, const GPtrArray *files);
 void    files_delete(TfVault *tv, const GPtrArray *files);

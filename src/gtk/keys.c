@@ -95,6 +95,7 @@ void keys_show(void)
         return;
     }
     win = GTK_WINDOW(gtk_window_new());
+    window_with_icon(GTK_WIDGET(win));
     GtkWidget *page = vbox(8), *scroll = gtk_scrolled_window_new(), *card = NULL;
     GtkWidget *header = header_new(HEADER_ALONE);
     gtk_widget_add_css_class(GTK_WIDGET(win), "tuxfs");

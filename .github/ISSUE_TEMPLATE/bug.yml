@@ -19,7 +19,7 @@ body:
     attributes:
       label: Version
       description: What `tuxfs --version` or `tuxfs-qt --version` says
-      placeholder: TuxFS 1.1.2
+      placeholder: TuxFS 1.2.0
     validations:
       required: true
   - type: dropdown

@@ -11,7 +11,8 @@
 
 bool vault_can_overrule(const GError *error)
 {
-    return g_error_matches(error, VAULT_ERROR, VAULT_ERROR_REPLACED) ||
+    return g_error_matches(error, VAULT_ERROR, VAULT_ERROR_IN_USE) ||
+           g_error_matches(error, VAULT_ERROR, VAULT_ERROR_REPLACED) ||
            g_error_matches(error, VAULT_ERROR, VAULT_ERROR_SINGLE_CLIENT) ||
            g_error_matches(error, VAULT_ERROR, VAULT_ERROR_ROLLED_BACK);
 }
@@ -35,6 +36,10 @@ void vault_tell_error(TfVault *tv, const GError *error)
     if (!vault_can_overrule(error)) {
         g_autofree char *title = g_strdup_printf("Problem with “%s”", tv->name);
         tell(title, error->message);
+        return;
+    }
+    if (error->code == VAULT_ERROR_IN_USE) {
+        vault_offer_handover(tv);
         return;
     }
     bool replaced = error->code == VAULT_ERROR_REPLACED;
@@ -115,51 +120,23 @@ typedef struct {
     char    *path;
 } OpenWith;
 
-static void open_with_free(OpenWith *o)
+static void open_with_answered(int response, unsigned checked, gpointer data)
 {
+    OpenWith *o = data;
+    if (response == 1 && checked != settings.traces_known) {
+        settings.traces_known = checked;
+        settings_save();
+    }
+    if (response == 1 && o->tv->vault)
+        opened_add(o->tv, o->path);
     g_object_unref(o->tv);
     g_free(o->path);
     g_free(o);
 }
 
-static void launch(TfVault *tv, const char *path)
-{
-    g_autofree char *full = g_strconcat(mount_folder(tv->mount), path, NULL);
-    front_launch(full, LAUNCH_CHOOSE, !vault_read_only(tv->vault));
-}
-
-static void mounted_for_file(TfVault *tv, GError *error, gpointer data)
-{
-    OpenWith *o = data;
-    if (error) {
-        vault_tell_error(tv, error);
-    } else if (tv->mount) {
-        launch(tv, o->path);
-        toast("The vault was mounted so that other programs can open the file");
-    }
-    open_with_free(o);
-}
-
-static void open_with_answered(int response, unsigned checked, gpointer data)
-{
-    OpenWith *o = data;
-    TfVault *tv = o->tv;
-    if (response == 1 && checked != settings.traces_known) {
-        settings.traces_known = checked;
-        settings_save();
-    }
-    if (response == 1 && tv->vault && !tv->mount && !tv->busy) {
-        tf_vault_mount(tv, mounted_for_file, o);
-        return;
-    }
-    if (response == 1 && tv->mount)
-        launch(tv, o->path);
-    open_with_free(o);
-}
-
 void vault_open_file(TfVault *tv, const char *path)
 {
-    if (!settings.allow_open_with || !settings.allow_mount)
+    if (!settings.allow_open_with || !tv->vault)
         return;
     OpenWith *o = g_new(OpenWith, 1);
     *o = (OpenWith){g_object_ref(tv), g_strdup(path)};
@@ -169,9 +146,10 @@ void vault_open_file(TfVault *tv, const char *path)
     }
     Question q = {
         .title = "Open this with another program?",
-        .body = "For that, the vault becomes a folder that all your programs can use, until "
-                "it is locked. Other programs may leave traces outside of the vault, such as "
-                "temporary copies or names in a list of recent files.",
+        .body = "For that, this one file can be used by all your programs until the one you "
+                "choose has ended. The rest of the vault stays hidden from them. Other "
+                "programs may leave traces outside of the vault, such as temporary copies or "
+                "names in a list of recent files.",
         .labels = {"Cancel", "Open"},
         .checks = {"I know that, do not tell me again"},
         .about = tv->vault};
@@ -276,6 +254,7 @@ static const struct {
     {"mount", vault_open_folder, 0},
     {"open-folder", vault_open_folder, 0},
     {"unmount", act_unmount, 0},
+    {"take-back", opened_end_all, 0},
     {"show-encrypted", act_show_encrypted, 0},
     {"check", act_check, 0},
     {"accept", act_accept, 0},
@@ -405,6 +384,14 @@ GPtrArray *vault_notes(TfVault *tv)
             "Other programs can use this vault as the folder %s", where));
         add_button(n, "open-folder", "Open folder");
         add_button(n, "unmount", "Unmount");
+    }
+    if (tv->opened->len) {
+        g_autofree char *names = opened_names(tv);
+        VaultNote *n = add_note(a, NOTE_MOUNTED, g_strdup_printf(
+            tv->opened->len == 1 ? "Other programs can use %s until it is closed there"
+                                 : "Other programs can use %s until these are closed there",
+            names));
+        add_button(n, "take-back", "End now");
     }
     int unwritten = vault_unwritten(tv->vault);
     if (unwritten)

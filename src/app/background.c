@@ -22,7 +22,7 @@ static void show_note(const char *names, bool quietly)
     noted = g_strdup(names);
     g_autoptr(GNotification) n = note_new("Vaults stay available");
     g_autofree char *body = g_strdup_printf(
-        "%s can still be used as a folder. Lock when you are done.", names);
+        "Other programs can still use files of %s. Lock when you are done.", names);
     g_notification_set_body(n, body);
     g_notification_add_button(n, "Lock and quit", "app.quit");
     if (quietly)
@@ -53,7 +53,7 @@ static gboolean check(gpointer data)
     /* What was still being worked on when the window was closed. */
     for (guint i = 0; hidden && i < g_list_model_get_n_items(vaults()); i++) {
         g_autoptr(TfVault) tv = g_list_model_get_item(vaults(), i);
-        if (tv->vault && !tv->mount && !tv->busy && !activity_running(tv))
+        if (tv->vault && !vault_is_out(tv) && !tv->busy && !activity_running(tv))
             leave(&tv, 1, LEAVE_STAY);
     }
     if (hidden && vaults_mounted(&names)) {

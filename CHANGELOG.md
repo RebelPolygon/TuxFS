@@ -1,5 +1,39 @@
 # Changes
 
+## 1.2.0
+
+**New**
+
+- The GTK and the Qt version can be open at the same time. A vault that is added, renamed or removed in one of them shows
+  up in the other at once, and so does a changed setting. Each vault is open in only one of them: the other one asks
+  whether to lock it there and open it here.
+- *Open with other program…* no longer mounts the whole vault. The other program sees only this one file and, with a
+  film, its subtitles. It starts at once, can jump to any place, and no decrypted copy is made. Shortly after the program
+  is closed, the file is gone from there. This works without mounting vaults being allowed: it has a switch of its own.
+- Large transfers show the file, how much is done, the speed and the time that is left, below the list of vaults. The
+  percentage is also in the title of the window and, where the desktop can show it, on the icon in the task bar. If you
+  do something else meanwhile, a notification tells when it is done.
+- When a vault is dropped among the files of an open one, TuxFS asks whether to open it or to put it in there. Vaults can
+  also be dropped on the page for unlocking and on the one that greets.
+- *Settings → Other → Entry in the applications menu*, for the AppImages.
+
+**Changed**
+
+- TuxFS no longer asks after each import whether to wipe the originals. The settings have a switch for that question.
+- TuxFS Qt has more space, clear edges between its parts and an *Add* button. Where the desktop's style is not available
+  to it, as in the AppImage, it has a look of its own in the colours of the desktop.
+- TuxFS Qt opens a file in the tab of its folder. Going back, `Escape` and a click on the location lead to the folder in
+  the same tab. `Ctrl`+click, the middle button and *Open in new tab* give a file a tab of its own.
+- TuxFS Qt uses the file dialog of the desktop, also as an AppImage.
+
+**Fixed**
+
+- Closing the window locks all vaults without showing their pages for unlocking for a moment.
+- Going back from a picture or another file shows the folder at once, without an empty moment.
+- AppImage and portable version: on KDE Plasma with Wayland, the windows have the icon of TuxFS.
+- TuxFS Qt: in dark colours, example texts could hardly be read, and check boxes and fields had no visible edges.
+- TuxFS Qt: on Plasma 6, a double click on a folder could also open the file that then was below the pointer.
+
 ## 1.1.2
 
 The first version on GitHub.

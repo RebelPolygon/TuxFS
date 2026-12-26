@@ -284,7 +284,8 @@ static void answered(int response, unsigned checked, gpointer data)
     c->keep = checked & 1;
     g_snprintf(n, sizeof n, c->paths->len == 1 ? "a picture" : "%u pictures", c->paths->len);
     g_autofree char *what = g_strdup_printf("Converting %s", n);
-    activity_run(c->tv, what, false, convert_work, convert_done, c);
+    if (!activity_run(c->tv, what, false, convert_work, convert_done, c))
+        convert_free(c);
 }
 
 static void look_run(gpointer data)
