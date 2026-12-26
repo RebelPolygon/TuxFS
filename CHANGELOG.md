@@ -35,6 +35,7 @@
 - AppImage and portable version: on KDE Plasma with Wayland, the windows have the icon of TuxFS.
 - TuxFS Qt: in dark colours, example texts could hardly be read, and check boxes and fields had no visible edges.
 - TuxFS Qt: on Plasma 6, a double click on a folder could also open the file that then was below the pointer.
+- TuxFS Qt: with some sizes of the icons, those of folders were tiny.
 - When quitting, the repair data of the vault that was locked last was not brought up to date.
 - If settings or the list of vaults cannot be saved, because the disk is full for example, TuxFS says so and tries again.
 

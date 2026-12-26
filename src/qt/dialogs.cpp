@@ -87,7 +87,7 @@ void Dialog::addPicture(const QIcon &sign, int side)
 {
     auto *shown = new QLabel;
     auto *inner = static_cast<QHBoxLayout *>(content->layout());
-    shown->setPixmap(sign.pixmap(QSize(side, side), devicePixelRatioF()));
+    shown->setPixmap(large_icon(sign, side, devicePixelRatioF()));
     inner->insertWidget(0, shown, 0, Qt::AlignTop);
 }
 

@@ -649,7 +649,11 @@ void FileView::drawIcon(QPainter *p, TfFile *f, const QRect &r)
     const auto *thumb = settings.thumbnails ? (const QImage *)f->thumb : nullptr;
     QPixmap &picture = shown[f].picture;
     if (!thumb) {
-        file_icon(f->kind, QString::fromUtf8(f->shown)).paint(p, r, Qt::AlignCenter);
+        const QIcon sign = file_icon(f->kind, QString::fromUtf8(f->shown));
+        if (icon <= 24)
+            sign.paint(p, r, Qt::AlignCenter);
+        else
+            p->drawPixmap(r.topLeft(), large_icon(sign, icon, devicePixelRatioF()));
         return;
     }
     if (picture.isNull()) {         /* of the size that is needed, or it would look rough */

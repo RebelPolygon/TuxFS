@@ -202,7 +202,7 @@ void FolderPage::stateChanged()
     if (nothing) {
         const QIcon sign = ::icon(state == FOLDER_EMPTY       ? "folder"
                                   : state == FOLDER_NOT_FOUND ? "search" : "warning");
-        note_icon->setPixmap(sign.pixmap(QSize(64, 64), devicePixelRatioF(), QIcon::Disabled));
+        note_icon->setPixmap(large_icon(sign, 64, devicePixelRatioF(), QIcon::Disabled));
         note_title->setText(title);
         note_text->setText(text);
         placeNote();

@@ -80,6 +80,8 @@ void    in_background(Func work, Func done);
 /* From the desktop's theme or, if it has none, one of ours. */
 QIcon   icon(const char *name);
 QIcon   file_icon(FileKind kind, const QString &name);
+/* For more than 22 points. k: pixels for each of them */
+QPixmap large_icon(const QIcon &i, int side, qreal k, QIcon::Mode mode = QIcon::Normal);
 /* One of ours, this many pixels of the screen wide and high. */
 QPixmap glyph(const QByteArray &name, int side, const QColor &c);
 /* For what matters less. */

@@ -135,7 +135,7 @@ static QPixmap drag_picture(QWidget *from, const QIcon &sign, const QString &lab
     p.setPen(QPen(from->palette().color(QPalette::Highlight), 1));
     p.setBrush(from->palette().color(QPalette::Base));
     p.drawRoundedRect(QRectF(QPointF(), size).adjusted(0.5, 0.5, -0.5, -0.5), 4, 4);
-    sign.paint(&p, QRect(4, 4, side, side));
+    p.drawPixmap(4, 4, large_icon(sign, side, k));
     p.setPen(from->palette().color(QPalette::Text));
     p.drawText(QRect(side + 10, 0, size.width(), size.height()), Qt::AlignVCenter, text);
     return out;

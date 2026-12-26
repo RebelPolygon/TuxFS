@@ -341,7 +341,7 @@ void MediaPage::loaded()
     path = player_path(player);     /* this one is to be selected in the list afterwards */
     count->setText(n < 2 ? QString() : QStringLiteral("%1 of %2").arg(at + 1).arg(n));
     screen->setAccessibleName(title());
-    cover->setPixmap(::icon("audio").pixmap(QSize(128, 128), devicePixelRatioF()));
+    cover->setPixmap(large_icon(::icon("audio"), 128, devicePixelRatioF()));
     win->changed(this);
     stateChanged();
 }

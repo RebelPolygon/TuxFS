@@ -201,6 +201,32 @@ QIcon file_icon(FileKind kind, const QString &name)
     return i;
 }
 
+/* If a theme does not have just this size, Qt may take a much smaller one that was drawn for
+ * several pixels in place of one, as that comes closest. It would be tiny, and in the themes of
+ * KDE only an outline. So this asks for the next larger one there is. */
+QPixmap large_icon(const QIcon &i, int side, qreal k, QIcon::Mode mode)
+{
+    const int want = qRound(side * k);
+    int best = 0;
+    QPixmap p;
+    for (const QSize &s : i.availableSizes())
+        if (s.width() >= want && (!best || s.width() < best))
+            best = s.width();
+    /* Some themes follow the colours of the desktop. */
+    const QString key = QStringLiteral("tuxfs large %1 %2 %3 %4 %5").arg(i.cacheKey()).arg(want)
+                            .arg(mode).arg(QGuiApplication::palette().cacheKey())
+                            .arg(QIcon::themeName());
+    if (!QPixmapCache::find(key, &p)) {
+        p = i.pixmap(QSize(1, 1) * (best ? best : want), 1.0, mode);
+        if (!p.isNull() && qMax(p.width(), p.height()) != want)
+            p = p.scaled(want, want, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        p.setDevicePixelRatio(k);
+        QPixmapCache::insert(key, p);
+    }
+    p.setDevicePixelRatio(k);
+    return p;
+}
+
 /* ---- texts ----------------------------------------------------------------------------- */
 
 QColor dimmed(const QColor &text, const QColor &background)
