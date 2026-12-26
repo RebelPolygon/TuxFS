@@ -18,6 +18,8 @@ typedef struct {
     bool      discard, stop;        /* the answers for a text, a running operation */
     bool      saving, locking;
     bool      looked;               /* for programs that use it */
+    gpointer  question;             /* about these, while it is open */
+    bool      solved;               /* there are none any more, so it goes by itself */
     bool      ready;                /* locked, or the user wants to keep it open */
     Ask       ask;
     char     *why;                  /* for ASK_UNWRITTEN */
@@ -30,7 +32,7 @@ typedef struct {
     bool       asking, stays;       /* a dialog is open; something is kept open */
     bool       stop, stopped;       /* when quitting: end all operations */
     bool       just_locked;         /* one more */
-    guint      timer;
+    guint      timer, users_timer;
 } Leave;
 
 static Leave *current;              /* only one at a time */
@@ -163,9 +165,14 @@ static void answered(int response, unsigned checked, gpointer data)
     if (!l)
         return;
     Ask ask = l->ask;
+    const bool solved = l->solved;
     l->ask = ASK_NOTHING;
-    current->asking = false;
-    if (response < 1) {
+    l->question = NULL;
+    l->solved = current->asking = false;
+    g_clear_handle_id(&current->users_timer, g_source_remove);
+    if (solved) {
+        /* It goes on as if there had been nothing to ask. */
+    } else if (response < 1) {
         stay(l);
     } else if (ask == ASK_TEXT && response == 2) {
         l->saving = true;
@@ -190,6 +197,22 @@ static void quit_answered(int response, unsigned checked, gpointer data)
         go_on();
     else
         finish(true);
+}
+
+/* The user may close the files there, instead of answering here. And when the session ends,
+ * the other programs end as well. */
+static gboolean still_used(gpointer data)
+{
+    for (guint i = 0; i < current->all->len; i++) {
+        Leaver *l = current->all->pdata[i];
+        if (!l->question || vault_in_use(l->tv))
+            continue;
+        l->solved = true;
+        current->users_timer = 0;
+        front_withdraw(l->question);        /* leads to answered() */
+        return G_SOURCE_REMOVE;
+    }
+    return G_SOURCE_CONTINUE;
 }
 
 static void ask_now(Leaver *l)
@@ -231,7 +254,13 @@ static void ask_now(Leaver *l)
     }
     q.title = title;
     q.body = body;
-    front_ask(&q, answered, g_object_ref(l->tv));
+    /* If it is not known who uses it, nobody can tell when that ends. */
+    const bool look = l->ask == ASK_USERS && vault_in_use(l->tv);
+    gpointer question = front_ask(&q, answered, g_object_ref(l->tv));
+    if (look && question) {
+        l->question = question;
+        current->users_timer = g_timeout_add(700, still_used, NULL);
+    }
 }
 
 /* ---- locking ---------------------------------------------------------------------- */
@@ -303,6 +332,8 @@ static void finish(bool stays)
     LeaveThen then = l->stays || stays ? LEAVE_STAY : l->then;
     if (l->timer)
         g_source_remove(l->timer);
+    if (l->users_timer)
+        g_source_remove(l->users_timer);
     for (guint i = 0; then == LEAVE_STAY && i < l->all->len; i++) {
         const Leaver *one = l->all->pdata[i];
         if (one->after && !one->tv->vault)

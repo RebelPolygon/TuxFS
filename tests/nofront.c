@@ -45,7 +45,8 @@ static gboolean answer(gpointer data)
     return G_SOURCE_REMOVE;
 }
 
-/* The answer to all questions is $ANSWER, with $CHECKED for the boxes. */
+/* The answer to all questions is $ANSWER, with $CHECKED for the boxes. "wait": there is none,
+ * until the question is withdrawn. */
 gpointer front_ask(const Question *q, AnswerFunc func, gpointer data)
 {
     const char *said = g_getenv("ANSWER"), *checked = g_getenv("CHECKED");
@@ -53,6 +54,8 @@ gpointer front_ask(const Question *q, AnswerFunc func, gpointer data)
     const Answer a = {func, response, checked ? (unsigned)atoi(checked) : q->checked, data};
     printf("%s\n%s\n%s\n", q->title, q->body ? q->body : "", q->lines ? q->lines : "");
     nofront_said += !func || response < 1;
+    if (func && !g_strcmp0(said, "wait"))
+        return g_memdup2(&a, sizeof a);
     if (func && nofront_later)
         g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, answer, g_memdup2(&a, sizeof a), g_free);
     else if (func)
@@ -60,7 +63,12 @@ gpointer front_ask(const Question *q, AnswerFunc func, gpointer data)
     return NULL;
 }
 
-void front_withdraw(gpointer question) {}
+void front_withdraw(gpointer question)
+{
+    const Answer *a = question;
+    a->func(-1, a->checked, a->data);
+    g_free(question);
+}
 
 void front_choose_folder(const char *title, const char *button, ChosenFunc func, gpointer data)
 {

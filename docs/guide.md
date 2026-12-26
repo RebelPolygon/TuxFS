@@ -133,7 +133,7 @@ Every program you run can use it until the vault is locked. TuxFS does not need 
 for that.
 
 Closing the window locks all vaults, also the mounted ones. If other programs still work with files of them, TuxFS asks
-first. There are two ways to use the folder without the window:
+first, and goes on by itself when the files are closed there. There are two ways to use the folder without the window:
 
 - Let closing only hide the window, see [In the system tray](#in-the-system-tray).
 - Or switch on *Settings → Locking → Keep running for mounted vaults*. TuxFS then says in a notification that they are

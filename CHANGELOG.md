@@ -8,7 +8,7 @@
   window. If you want that, switch on *Settings → Locking → Keep running for mounted vaults*, or let closing only hide
   the window in the system tray.
 - If other programs still work with files of a vault, TuxFS asks before its window goes. It also notices editors that
-  have read a file and do not keep it open.
+  have read a file and do not keep it open. Once the files are closed there, the question goes by itself.
 
 ## 1.3.0
 

@@ -145,6 +145,8 @@ def main():
         t = mounted("0"); f = open(folder + "/x"); told = t.do("close")
         is_("a program uses a file of it: asks first", (told[:1], "python" in "".join(told[1:]), t.do("hidden"), there()), (["“B” is in use by other programs"], True, ["no"], True))
         f.close(); t.do("close"); is_("  it does not any more: no question", (t.ended(), there()), (True, False))
+        t = mounted("wait"); f = open(folder + "/x"); told = t.do("close"); early = t.ended(2); f.close()
+        is_("  closing the file there answers the question", (told[:1], early, t.ended(), there()), (["“B” is in use by other programs"], False, True, False))
         t = mounted(); t.do("set", "stay_for_mounted", 1); t.do("close"); is_("with the switch, it stays mounted without the window", (t.do("hidden"), there()), (["yes"], True))
         t.do("act", "B", "unmount"); is_("  until it is unmounted: then the program ends", (t.ended(), there()), (True, False))
     else:
