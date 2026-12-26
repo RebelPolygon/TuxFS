@@ -14,7 +14,8 @@
 > **TuxFS began as a personal experiment, and it still is one.** I'm sharing it because others might find it useful, not
 > because it's a finished, audited product. Both vault formats were written from scratch with the help of an AI, and no
 > one has independently reviewed the code. It's tested heavily against the official programs, but keep backups of
-> anything you can't afford to lose. You're never locked in, though: `gocryptfs` and `cryfs` open the same vaults.
+> anything you can't afford to lose. You're never locked in: `gocryptfs` and `cryfs` open the same vaults, and
+> [your files come out without TuxFS](docs/guide.md#getting-your-files-out-without-tuxfs) at any time.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/files-dark.png">
@@ -79,7 +80,8 @@ have only been tried in an emulator so far.
 - **In the system tray:** an icon in the colour of your panel shows whether a vault is open, and its menu locks them.
   If you close the window while one is open, TuxFS stays there.
 - **Repair data**, if you want it: for about 10 % more space, damaged files can be brought back.
-- **A vault in one file**, if you want it: easy to send or to take along, and still readable with `tar`.
+- **A vault in one file**, if you want it: easy to send or to take along. It is an ordinary `tar` archive, and
+  [its format is open](docs/formats.md).
 
 Everything risky (mounting, exporting, other programs, keys in the keyring) can be switched off.
 [The guide](docs/guide.md) explains the details.

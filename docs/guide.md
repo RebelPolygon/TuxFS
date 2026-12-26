@@ -6,9 +6,11 @@
 - [Opening a file with another program](#opening-a-file-with-another-program)
 - [Mounting a vault as a folder](#mounting-a-vault-as-a-folder)
 - [Locking, and what happens to open work](#locking-and-what-happens-to-open-work)
+- [In the system tray](#in-the-system-tray)
 - [Unlocking without a password](#unlocking-without-a-password)
 - [Repair data](#repair-data)
 - [A vault in one file](#a-vault-in-one-file)
+- [Getting your files out without TuxFS](#getting-your-files-out-without-tuxfs)
 - [What it can show](#what-it-can-show)
 - [Smaller photos: JPEG XL](#smaller-photos-jpeg-xl)
 - [Options and folders](#options-and-folders)
@@ -203,18 +205,61 @@ This helps against bad sectors, broken transfers and accidental deletion. **It i
 *Save as one file…* packs a vault into `NAME.tuxvault`, which is easy to copy or send. TuxFS opens it directly, and
 *Unpack into a folder…* turns it back. You can also create a vault as one file from the start.
 
-Inside is the encrypted folder as it is, in a plain tar archive, so it can be opened without TuxFS as well:
-
-```bash
-tar xf NAME.tuxvault
-```
+Inside is the encrypted folder as it is, in a plain tar archive, so it can also be
+[opened without TuxFS](#getting-your-files-out-without-tuxfs).
 
 While it is open, TuxFS works on an unpacked copy in `~/.local/share/tuxfs`, which is still encrypted, and writes the
 file anew when the vault is locked. For large vaults this takes time and space, so a folder is the better choice for
 daily use. If the computer crashes, the changes are still there and get into the file later. If the file was changed on
 another computer at the same time, both versions are kept.
 
-[formats.md](formats.md) describes both formats exactly.
+## Getting your files out without TuxFS
+
+You never need TuxFS to get at your files. The vaults are ordinary gocryptfs and CryFS vaults, so the official programs
+[gocryptfs](https://nuetzlich.net/gocryptfs/) and [CryFS](https://www.cryfs.org/) open them with the same password.
+
+1. If the vault is a single file, unpack it first. `NAME.tuxvault` is a tar archive, and any program for those will do.
+   If yours does not know the ending, rename the file to `NAME.tar`.
+
+   ```bash
+   tar -xf NAME.tuxvault
+   ```
+
+2. You now have the folder `NAME`. If there is a `gocryptfs.conf` in it, it is a gocryptfs vault; with `cryfs.config`, it
+   is one of CryFS. Make an empty folder:
+
+   ```bash
+   mkdir files
+   ```
+
+   Open the vault there, if it is a gocryptfs vault:
+
+   ```bash
+   gocryptfs -ro NAME files
+   ```
+
+   Or if it is one of CryFS:
+
+   ```bash
+   cryfs NAME files
+   ```
+
+3. Copy what you need out of `files`, and close the vault again:
+
+   ```bash
+   fusermount3 -u files
+   ```
+
+- **Password forgotten?** A gocryptfs vault also opens with its recovery key: `gocryptfs -masterkey KEY -ro NAME files`.
+  Without either of them, nobody can open it, and TuxFS cannot help with that.
+- **Repair data** can be ignored. It is at the end of the single file, where tar does not look, or in a folder
+  `NAME.repair` next to the vault.
+- **Pictures packed as JPEG XL** are ordinary `.jxl` files. `djxl PICTURE.jxl PICTURE.jpg` makes the old JPEG file again.
+- **After a crash**, the last changes to a vault in one file may only be in its unpacked copy in
+  `~/.local/share/tuxfs`, which is an encrypted vault folder as well.
+
+[formats.md](formats.md) describes everything that TuxFS adds, byte by byte, so that others can write their own tools
+for it.
 
 ## What it can show
 
