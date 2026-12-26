@@ -167,8 +167,9 @@ def main():
         # by force, alone or together with what cleans up after it
         dead = lambda: folder in open("/proc/mounts").read()
         t = mounted(); t.p.kill(); is_("killed: neither the mount nor its folder is left", (t.ended(), bool(Panel.wait(lambda: not dead() and not os.path.exists(home + "/Vaults")))), (True, True))
-        t = mounted(); helpers = subprocess.run(["pgrep", "-P", str(t.p.pid)], stdout=subprocess.PIPE, text=True).stdout.split(); t.p.kill()
-        for pid in helpers: os.kill(int(pid), 9)
+        t = mounted(); helpers = subprocess.run(["pgrep", "-P", str(t.p.pid)], stdout=subprocess.PIPE, text=True).stdout.split()
+        for pid in helpers: os.kill(int(pid), 9)        # these first, or they would still do it
+        t.p.kill()
         t.ended(); is_("killed with its helper: the dead mount is left", dead(), True)
         t = Tool(); is_("  the next start takes it away", (dead(), os.path.exists(home + "/Vaults")), (False, False))
         t.do("unlock", "B"); t.do("act", "B", "mount"); Panel.wait(there); is_("  and the vault can be unlocked and mounted again, with its file", (t.do("state", "B"), open(folder + "/x").read()), (["open"], "important"))

@@ -108,7 +108,7 @@ one.do("unlock", "Fine"); one.do("store", "Fine", "/new")
 with open(home + "/film.mkv", "wb") as f:
     f.truncate(8 << 30)
 check("a large file is not read before the import begins", one.do("import", "Fine", home + "/film.mkv")[-1:], ["at once"])
-check("quitting: the window goes once", one.do("quit"), ["hidden 1 times"])
+check("quitting: asks, and the window goes once", one.do("quit"), ["Quit and lock “Fine”?", "“Fine” is still unlocked.", "", "hidden 1 times"])
 one.p.wait()
 check("  and the repair data is up to date", " 0 added" in tool("repair", home + "/F"), True)
 two.stop()
