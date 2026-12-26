@@ -1,14 +1,12 @@
 name: Packages
 
 # Builds all packages and makes a draft of a release with them. Start it with "Run workflow" on
-# the Actions page, or with a tag like v1.1.0. The draft is published by hand; if there is no tag
-# yet, GitHub makes it then.
+# the Actions page. The draft is published by hand, and GitHub makes the tag then. That must not
+# start all this once more, so tags do not start it.
 #
 # Each job puts its files into the draft right away. Artifacts would take space in a storage
 # that all private repositories of an account share, and that is small.
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -18,7 +16,10 @@ env:
   GH_REPO: ${{ github.repository }}
 
 jobs:
+  # They take a while, so not once more if they have passed with this commit already.
   tests:
+    needs: draft
+    if: needs.draft.outputs.tested != 'yes'
     uses: ./.github/workflows/ci.yml
 
   draft:
@@ -27,24 +28,28 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      actions: read
     outputs:
       tag: ${{ steps.version.outputs.tag }}
+      tested: ${{ steps.tests.outputs.tested }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: The version is the one in the Makefile, and a tag has to fit
+      - name: The version is the one in the Makefile
         id: version
+        run: echo "tag=v$(sed -n 's/^VERSION *:= *//p' Makefile)" >> "$GITHUB_OUTPUT"
+      - name: The text, with what has changed since the last release
         run: |
-          tag=v$(sed -n 's/^VERSION *:= *//p' Makefile)
-          [ "$GITHUB_REF_TYPE" != tag ] || [ "$GITHUB_REF_NAME" = "$tag" ]
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-      - name: The text, with what has changed
-        run: |
+          last=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name) || last=
           sed -e "s|@VERSION@|${TAG#v}|g" -e "s|@URL@|$GITHUB_SERVER_URL/$GITHUB_REPOSITORY|g" \
               packaging/release-notes.md > notes.md
-          awk -v v="## ${TAG#v}" '$0 == v { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > changes.md
+          # Versions in between were not released, so what is new in them is new now.
+          awk -v now="${TAG#v}" -v last="${last#v}" '
+              /^## / { on = on ? last != "" && $2 != last : $2 == now; if (on) print "### " $2; next }
+              on' CHANGELOG.md > changes.md
           grep -q . changes.md
+          [ "$(grep -c '^### ' changes.md)" != 1 ] || sed -i '/^### /d' changes.md
           # Here, GitHub shows each line break as one, so there may only be those that are meant.
           cat changes.md >> notes.md
           awk 'function out() { if (t != "") print t; t = "" }
@@ -53,6 +58,7 @@ jobs:
               { sub(/^ +/, ""); t = t (t == "" ? "" : " ") $0 }
               END { out() }' notes.md > text.md
         env:
+          GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
       # If there is a draft of this version already, its text stays as it is.
       - name: The draft, which is incomplete for now
@@ -66,6 +72,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
+      - name: Whether this commit has passed the tests
+        id: tests
+        run: |
+          runs="repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&status=success"
+          [ "$(gh api "$runs" --jq .total_count)" = 0 ] || echo "tested=yes" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   source:
     needs: draft
@@ -167,6 +180,7 @@ jobs:
   complete:
     name: Checksums, and the draft is complete
     needs: [tests, draft, source, deb, bundles, arch]
+    if: ${{ !failure() && !cancelled() }}       # the tests may have been left out
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
