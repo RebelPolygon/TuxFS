@@ -16,7 +16,7 @@ env:
   GH_REPO: ${{ github.repository }}
 
 jobs:
-  # They take a while, so not once more if they have passed with this commit already.
+  # They take a while, so not once more if they have passed with this code already.
   tests:
     needs: draft
     if: needs.draft.outputs.tested != 'yes'
@@ -72,11 +72,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
-      - name: Whether this commit has passed the tests
+      # Since the last commit that has, only files may have changed that ci.yml ignores as well.
+      - name: Whether this code has passed the tests
         id: tests
         run: |
-          runs="repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&status=success"
-          [ "$(gh api "$runs" --jq .total_count)" = 0 ] || echo "tested=yes" >> "$GITHUB_OUTPUT"
+          good=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?branch=$GITHUB_REF_NAME&status=success&per_page=1" \
+              --jq '.workflow_runs[0].head_sha // empty') && [ -n "$good" ] || exit 0
+          gh api "repos/$GH_REPO/compare/$good...$GITHUB_SHA" --jq '.status, .files[].filename' > since.txt || exit 0
+          cat since.txt
+          grep -vE '\.md$|^docs/images/|^\.github/(ISSUE_TEMPLATE/|workflows/release\.yml$)' since.txt |
+              grep -qvxE 'identical|ahead' || echo "tested=yes" >> "$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -152,7 +157,17 @@ jobs:
         run: |
           sudo apt-get update
           packaging/build-bundle.sh --needs | xargs sudo apt-get install -y
+          # The machine had many libraries before, and not all of them with the latest fixes.
+          apt-get -s upgrade --with-new-pkgs | awk '/^Inst (lib|zlib)/ { print $2 }' | xargs -r sudo apt-get install -y --only-upgrade
       - run: packaging/build-bundle.sh dist
+      - name: What is in there has all fixes
+        run: |
+          apt-get -s upgrade --with-new-pkgs | awk '/^Inst/ { print $2 }' | sort -u > old.txt
+          for f in dist/*-portable.tar.xz; do
+              tar -xOf "$f" --wildcards '*/share/doc/packages.list' | awk '{ print $1 }' | sort -u > inside.txt
+              [ -s inside.txt ]
+              [ -z "$(comm -12 inside.txt old.txt | tee /dev/stderr)" ]
+          done
       - *upload
 
   arch:
