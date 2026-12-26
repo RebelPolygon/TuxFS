@@ -27,8 +27,9 @@ TuxFS opens, creates and mounts vaults in the formats of [gocryptfs](https://nue
 [CryFS](https://www.cryfs.org/). You can browse a vault right in the app and look at pictures, films, music, PDF files
 and texts without a decrypted copy ever touching the disk, or mount it as a normal folder for all your programs.
 
-It is a port of [DroidFS](https://github.com/hardcore-sushi/DroidFS) from Android to the desktop: new code in plain C,
-with C++ for the Qt window, that needs nothing but the toolkit of your desktop and OpenSSL's libcrypto.
+It brings the ideas of [DroidFS](https://github.com/hardcore-sushi/DroidFS), an
+[excellent vault app for Android](#thanks-to-droidfs), to the desktop. The code is new, in plain C with C++ for the Qt
+window, and needs nothing but the toolkit of your desktop and OpenSSL's libcrypto.
 
 ## Two versions, one for each kind of desktop
 
@@ -97,7 +98,7 @@ Everything risky (mounting, exporting, other programs, keys in the keyring) can 
 ## Where it fits
 
 TuxFS brings to the Linux desktop what DroidFS does on Android: open a vault, look at what is inside, and close it
-again, without mounting anything. And it goes further, with a mounted folder when you want one, repair data, vaults in
+again, without mounting anything. Being on a desktop, it adds a mounted folder when you want one, repair data, vaults in
 one file, and photos that take less space without losing anything. Both use the same formats, so your DroidFS vaults
 [open here as well](docs/guide.md#coming-from-droidfs).
 
@@ -224,8 +225,18 @@ Both go to `/usr/local`, and `sudo make uninstall` removes them again. Films, PD
 [a few more packages](docs/guide.md#what-else-is-useful) while TuxFS runs, but not for building it.
 [CONTRIBUTING.md](CONTRIBUTING.md) tells how the code is organised and tested, how to make packages, and how to help.
 
+## Thanks to DroidFS
+
+[DroidFS](https://github.com/hardcore-sushi/DroidFS) by Cipherd is a great piece of software, and it's what kick-started
+this project. The idea, most of the features and many of the careful choices about safety come from there.
+
+If you want to support TuxFS, [support DroidFS](https://github.com/hardcore-sushi/DroidFS/blob/master/DONATE.txt).
+
 ## Licence
 
-[GNU AGPL 3 or later](COPYING), as DroidFS. The tables of four ciphers in `src/core/blockcipher_tables.h` come from
-Crypto++ and are in the public domain. The formats were worked out from the documentation and the source code of
-gocryptfs (MIT) and CryFS (LGPL).
+TuxFS is free software under the [GNU AGPL 3 or later](COPYING).
+
+- **Vault formats:** written from the documentation and source code of
+  [gocryptfs](https://github.com/rfjakob/gocryptfs) (MIT) and [CryFS](https://github.com/cryfs/cryfs) (LGPL).
+- **Cipher tables:** `src/core/blockcipher_tables.h` comes from [Crypto++](https://github.com/weidai11/cryptopp) and is
+  in the public domain.
