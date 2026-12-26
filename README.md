@@ -76,7 +76,7 @@ have only been tried in an emulator so far.
 - **Locks by itself** when the screen is locked, before the computer sleeps, or after some time without use, and takes
   care of what was not saved.
 - **In the system tray:** an icon in the colour of your panel shows whether a vault is open, and its menu locks them.
-  Closing the window can leave TuxFS there, if you want that.
+  If you close the window while one is open, TuxFS stays there.
 - **Repair data**, if you want it: for about 10 % more space, damaged files can be brought back.
 - **A vault in one file**, if you want it: easy to send or to take along, and still readable with `tar`.
 

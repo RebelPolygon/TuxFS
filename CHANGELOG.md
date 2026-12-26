@@ -1,5 +1,21 @@
 # Changes
 
+## 1.3.3
+
+**Changed**
+
+- Closing the window while a vault is unlocked now minimizes TuxFS to the system tray, without having to switch that on.
+  If all vaults are locked, it ends TuxFS.
+- Quitting asks first if vaults are unlocked or mounted, and then unmounts and locks them. Closing the window does the
+  same where there is no tray, or if you switch off minimizing.
+
+**Fixed**
+
+- If TuxFS is ended by force, the empty folder of a mounted vault does not stay behind any more. And if a dead mount is
+  left, because everything was killed at once, the next start of TuxFS takes it away. Before, this only happened when the
+  same vault was mounted again.
+- On some systems without systemd, TuxFS did not notice that something was already mounted in a folder.
+
 ## 1.3.2
 
 **Changed**

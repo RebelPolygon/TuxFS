@@ -34,29 +34,29 @@ with `tuxfs-qt` or `TuxFS-Qt`.
 **Ubuntu 24.04, Debian 13, Mint 22 and newer**
 
 ```bash
-sudo apt install ./tuxfs_1.3.2-1_amd64.deb
+sudo apt install ./tuxfs_1.3.3-1_amd64.deb
 ```
 
 **Arch and relatives**
 
 ```bash
-sudo pacman -U tuxfs-1.3.2-1-x86_64.pkg.tar.zst
+sudo pacman -U tuxfs-1.3.3-1-x86_64.pkg.tar.zst
 ```
 
 **Any other system, such as Fedora or openSUSE: the AppImage**
 
 ```bash
-chmod +x TuxFS-1.3.2-x86_64.AppImage
+chmod +x TuxFS-1.3.3-x86_64.AppImage
 ```
 
 ```bash
-./TuxFS-1.3.2-x86_64.AppImage
+./TuxFS-1.3.3-x86_64.AppImage
 ```
 
 With *Settings → Other → Entry in the applications menu*, it is among your other programs afterwards, and opens vault
 files. If you move the AppImage, start it once from its new place.
 
-**From a USB stick:** unpack `tuxfs-1.3.2-x86_64-portable.tar.xz` there and start `tuxfs` in the folder. It keeps its
+**From a USB stick:** unpack `tuxfs-1.3.3-x86_64-portable.tar.xz` there and start `tuxfs` in the folder. It keeps its
 settings in that folder, and finds vaults on the same stick again on other computers.
 
 The AppImage and the portable folder bring everything along, down to the C library and the video decoders. Only
@@ -132,12 +132,14 @@ that includes the subtitles that belong to it. The program sees nothing else of 
 Every program you run can use it until the vault is locked. TuxFS does not need the official `gocryptfs` or `cryfs`
 for that.
 
-Closing the window locks all vaults, also the mounted ones. If other programs still work with files of them, TuxFS asks
-first, and goes on by itself when the files are closed there. There are two ways to use the folder without the window:
+Closing the window leaves the folder usable: TuxFS then goes on [in the system tray](#in-the-system-tray). Where there is
+no tray, *Settings → Locking → Keep running for mounted vaults* does the same, and a notification says that they are
+still open.
 
-- Let closing minimize the window to the tray, see [In the system tray](#in-the-system-tray).
-- Or switch on *Settings → Locking → Keep running for mounted vaults*. TuxFS then says in a notification that they are
-  still open.
+Quitting unmounts and locks everything, and asks before that. If other programs still work with files of a vault, TuxFS
+names them, and goes on by itself when the files are closed there. Should TuxFS be ended by force, the folder is
+unmounted right away, or at the latest when TuxFS starts the next time. The vault is locked then, and what was stored in
+it is still there.
 
 Other programs may leave traces of what they open: preview pictures in `~/.cache/thumbnails` and names in the list of
 recently used files. TuxFS removes both for its mounted folders when a vault is locked, but it cannot know about
@@ -163,15 +165,16 @@ none at all.
 
 - A click shows TuxFS or hides it. In GNOME, a double click does that, and a single one opens the menu.
 - The menu locks and unlocks each vault, or locks all of them.
-- With *Closing the window minimizes it to the tray* in the same place, TuxFS stays in the tray when you close its
-  window. The vaults stay open, and texts that are not saved stay as they are. *Quit* in the menu or `Ctrl+Q` locks
-  everything and ends TuxFS. Without that switch, closing the window does the same as *Quit*.
+- If you close the window while a vault is unlocked, TuxFS stays in the tray. The vaults stay open, and texts that are
+  not saved stay as they are. If all vaults are locked, closing the window ends TuxFS.
+- *Quit* in the menu or `Ctrl+Q` locks everything and ends TuxFS. It asks first if a vault is unlocked.
+- If you switch off *Closing the window minimizes it to the tray* in the settings, closing does the same as *Quit*.
 - Vaults still get locked with the screen, before the computer sleeps, or when they are not used, as the settings say.
 - If TuxFS starts when you log in, only the icon appears, unless a vault needs its password.
 
 KDE Plasma, Xfce, Cinnamon, LXQt and others have a place for such icons. GNOME gets one with the extension
 [AppIndicator and KStatusNotifierItem Support](https://extensions.gnome.org/extension/615/appindicator-support/), which
-Ubuntu already has. Where there is no such place, closing the window works as usual.
+Ubuntu already has. Where there is no such place, closing the window does the same as *Quit*.
 
 ## Unlocking without a password
 
@@ -271,7 +274,7 @@ Not every program can show JPEG XL yet, which matters if you mount the vault or 
   Start it with `TUXFS_SAFE=1` in front:
 
   ```bash
-  TUXFS_SAFE=1 ./TuxFS-1.3.2-x86_64.AppImage
+  TUXFS_SAFE=1 ./TuxFS-1.3.3-x86_64.AppImage
   ```
 
 - **Films do not play:** the settings list at the end which parts are missing and what their packages are called.
