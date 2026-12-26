@@ -412,6 +412,7 @@ void tray_refresh(void);            /* soon; whenever something has changed that
 void tray_progress(int percent);    /* of all that runs; -1: nothing does */
 const char *tray_about(void);       /* what the settings say about it */
 bool tray_is_there(void);           /* ours can be seen */
+bool tray_has_place(void);          /* this desktop shows such icons, or did a moment ago */
 
 /* ======================================================================== */
 /* traces.c - what other programs remember of a mounted vault                */

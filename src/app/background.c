@@ -105,7 +105,9 @@ bool background_begin(bool quietly)
 
 bool background_to_tray(void)
 {
-    if (!tray_is_there())
+    /* If the icon is late, that is no reason to end. Should it not come, check() brings the
+     * window back. */
+    if (!settings.tray || !tray_has_place())
         return false;
     forget_note();
     hide(true);

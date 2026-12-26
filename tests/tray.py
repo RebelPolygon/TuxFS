@@ -18,11 +18,12 @@ class Panel:
       <signal name="StatusNotifierHostRegistered"/><signal name="StatusNotifierHostUnregistered"/></interface></node>"""
 
     def __init__(self, shows=True):
-        self.bus, self.shows, self.items, self.signals, self.name = Gio.bus_get_sync(Gio.BusType.SESSION), shows, [], [], 0; self.on = {}
+        self.bus, self.shows, self.items, self.signals, self.name = Gio.bus_get_sync(Gio.BusType.SESSION), shows, [], [], 0; self.on, self.deaf = {}, False
         self.bus.register_object("/StatusNotifierWatcher", Gio.DBusNodeInfo.new_for_xml(self.XML).interfaces[0], self.call, self.get, None)
         self.bus.signal_subscribe(None, None, None, None, None, Gio.DBusSignalFlags.NONE, lambda c, s, p, i, n, a: self.signals.append(n) if i in (ITEM, MENU) else None)
 
     def call(self, bus, sender, path, interface, method, args, invocation):
+        if self.deaf: invocation.return_dbus_error("org.test.No", "No"); return
         self.items.append(args[0]); invocation.return_value(None)
 
     def get(self, bus, sender, path, interface, name):
@@ -101,7 +102,12 @@ def main():
     t.do("set", "tray", 1); t.do("set", "close_to_tray", 1); t.do("unlock", "One_two"); t.do("close")
     is_("without a panel, closing the window ends the program as usual", t.ended(), True)
 
-    panel.start(); t = Tool()
+    os.remove(home + "/.config/tuxfs/settings.ini"); panel.start(); t = Tool()
+    is_("without any setting there is one, like the panel, and closing ends", (t.do("get", "tray"), t.do("get", "close_to_tray"), [panel.get_all(i)["IconName"] for i in Panel.wait(panel.there) or []]), (["2"], ["0"], ["tuxfs-locked-symbolic"]))
+    t.do("set", "volume", 50); is_("  only what was changed is stored", open(home + "/.config/tuxfs/settings.ini").read().split(), ["[tuxfs]", "volume=50"])
+    t.do("quit"); t.ended(); open(home + "/.config/tuxfs/settings.ini", "w").write("[tuxfs]\ntray=0\nclose_to_tray=true\n"); t = Tool()
+    is_("no icon: closing cannot minimize to it, whatever is stored", (t.do("get", "tray"), t.do("get", "close_to_tray")), (["0"], ["0"]))
+    t.do("set", "tray", 1); t.do("set", "close_to_tray", 1); t.do("quit"); t.ended(); panel.items.clear(); t = Tool()
     is_("with one, the icon gets there", len(Panel.wait(panel.there) or []), 1); item = panel.there()[0]; p = panel.get_all(item)
     is_("  with all it takes", (p["Category"], p["Id"], p["Title"], p["Status"], p["ItemIsMenu"]), ("ApplicationStatus", "org.tuxfs.Tray", "TuxFS", "Active", False))
     looks = {}
@@ -136,6 +142,10 @@ def main():
     t.do("set", "tray", 0); is_("switched off: it is gone", bool(Panel.wait(lambda: not panel.there())), True)
     t.do("set", "tray", 2); is_("  and on again", len(Panel.wait(panel.there) or []), 1); item = panel.there()[0]
     panel.click(item, panel.menu(item)["Quit"]); is_("quitting ends it", t.ended(), True)
+
+    panel.deaf = True; panel.items.clear(); t = Tool(); t.do("unlock", "B"); begin = time.time(); t.do("close")
+    is_("the panel does not take the icon: closing hides the window nevertheless", (t.do("hidden"), t.ended(1)), (["yes"], False)); back = Panel.wait(lambda: t.do("hidden") == ["no"], 25)
+    is_("  and it comes back after a while, with the vault open", (bool(back), 6 < time.time() - begin < 20, t.do("state", "B")), (True, True, ["open"])); t.do("quit"); t.ended(); panel.deaf = False
 
     if os.access("/dev/fuse", os.R_OK | os.W_OK) and shutil.which("fusermount3"):
         folder = home + "/Vaults/B"; there = lambda: os.path.ismount(folder)

@@ -21,6 +21,7 @@
 
 static GDBusConnection *bus;
 static bool watcher, host;          /* the desktop keeps a list of such icons, and shows them */
+static bool seen;                   /* it did so at least once */
 static bool shown;                  /* ours is on that list */
 static guint item_object, menu_object, name;
 static int percent = -1;            /* of what is being worked on; -1: nothing */
@@ -41,7 +42,8 @@ static void ask_for_host(void);
 #define OPEN "M3.9 7V4.4a4.1 4.1 0 0 1 8.2 0h-1.7a2.4 2.4 0 0 0-4.8 0V7z"
 
 /* color: NULL for that of the desktop, which puts it there itself. The class is KDE's way to do
- * so, and "-symbolic" at the end of the name is that of the others. */
+ * so, and "-symbolic" at the end of the name is that of the others. Some do not: the grey can
+ * be seen on bright and on dark panels. */
 static char *plain_svg(const char *color, bool open)
 {
     g_autofree char *fill = color ? g_strdup_printf("fill=\"%s\"", color)
@@ -51,7 +53,7 @@ static char *plain_svg(const char *color, bool open)
         "%s<path %s d=\"%s\"/><path %s fill-rule=\"evenodd\" d=\"" BODY "\"/>"
         "<path %s d=\"" FACE "\"/></svg>\n",
         color ? "" : "<style type=\"text/css\" id=\"current-color-scheme\">"
-                     ".ColorScheme-Text{color:#bebebe;}</style>",
+                     ".ColorScheme-Text{color:#949494;}</style>",
         fill, open ? OPEN : SHUT, fill, fill);
 }
 
@@ -565,6 +567,11 @@ bool tray_is_there(void)
     return settings.tray && shown && host;
 }
 
+bool tray_has_place(void)
+{
+    return seen;
+}
+
 /* ---- the place for such icons -------------------------------------------------------------- */
 
 /* The settings tell whether there is one. */
@@ -572,6 +579,7 @@ static void set_host(bool now)
 {
     const bool other = host != now;
     host = now;
+    seen = seen || now;
     if (other)
         front_settings_changed();
 }

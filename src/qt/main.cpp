@@ -170,6 +170,7 @@ int main(int argc, char **argv)
     style_init();
     QApplication::setApplicationName("TuxFS");
     QApplication::setQuitOnLastWindowClosed(false);
+    QApplication::setQuitLockEnabled(false);    /* nor when some work of KDE's is done */
     QApplication::setWindowIcon(QIcon::fromTheme(app_icon(), QIcon(":/icons/app.png")));
     QuitFilter filter;
     qt.installEventFilter(&filter);

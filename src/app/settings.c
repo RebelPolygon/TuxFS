@@ -53,7 +53,7 @@ static const struct {
     F_RULE(lock_on_screen_lock, true),
     F_RULE(lock_on_suspend, true),
     F_RULE(stay_for_mounted, false),
-    {"tray", T_INT, offsetof(Settings, tray), TRAY_OFF, TRAY_OFF, TRAY_BLACK, true},
+    {"tray", T_INT, offsetof(Settings, tray), TRAY_PANEL, TRAY_OFF, TRAY_BLACK, true},
     F_RULE(close_to_tray, false),
     {"mount_dir", T_STRING, offsetof(Settings, mount_dir), 0, 0, 0, true},
     F_INT(width, 1080, 400, 20000),
@@ -198,6 +198,14 @@ static void copy_field(Settings *to, const Settings *from, size_t i)
     }
 }
 
+static bool usual(size_t i)
+{
+    const void *p = (const char *)&settings + fields[i].offset;
+    return fields[i].type == T_STRING ? !*(char *const *)p || !**(char *const *)p
+           : fields[i].type == T_BOOL ? *(const bool *)p == fields[i].def
+                                      : *(const int *)p == fields[i].def;
+}
+
 static bool changed_here(void)
 {
     for (size_t i = 0; i < G_N_ELEMENTS(fields); i++)
@@ -207,8 +215,8 @@ static bool changed_here(void)
 }
 
 /* What was changed here goes into the file, and a rule that was changed elsewhere comes from
- * there. Whether there was such a rule. all: the file is not there any more or makes no
- * sense, so it gets everything. */
+ * there. Whether there was such a rule. all: the file is not there or makes no sense, so it
+ * gets everything, but not what is as usual: that may be something better in a later version. */
 static bool merge(GKeyFile *kf, bool all, bool *ours)
 {
     Settings file = {0};
@@ -216,7 +224,7 @@ static bool merge(GKeyFile *kf, bool all, bool *ours)
     for (size_t i = 0; i < G_N_ELEMENTS(fields); i++) {
         const void *p = (const char *)&settings + fields[i].offset;
         read_field(kf, &file, i);
-        const bool changed = all || !same(&settings, &known, i);
+        const bool changed = all ? !usual(i) : !same(&settings, &known, i);
         if (!changed && fields[i].rule && !same(&settings, &file, i)) {
             copy_field(&settings, &file, i);
             theirs = true;
@@ -269,6 +277,8 @@ void settings_load(void)
         read_field(kf, &settings, i);
         copy_field(&known, &settings, i);
     }
+    if (!settings.tray)             /* 1.3.1 could still store the one without the other */
+        settings.close_to_tray = false;
 }
 
 /* Menus, buttons and notes depend on the rules. */

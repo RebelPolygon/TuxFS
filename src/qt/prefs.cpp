@@ -35,7 +35,7 @@ private:
     QList<Check>      checks;
     QComboBox        *idle, *look;
     QLabel           *look_note;
-    QCheckBox        *autostart = nullptr, *launcher = nullptr;
+    QCheckBox        *autostart = nullptr, *launcher = nullptr, *closing;
     QLineEdit        *mount_place;
     /* As it is chosen here, and as it was last time. */
     QByteArray        mount_dir = settings.mount_dir, mount_was = mount_dir;
@@ -176,13 +176,20 @@ void Prefs::addTray(QVBoxLayout *to)
         all << tray_looks[i];
     look = addChoice(to, "Icon in the system tray", all, tray_about(), &look_note);
     look->setCurrentIndex(look_was);
-    QCheckBox *closing = addCheck(to, "Closing the window only hides it",
-                                  "TuxFS stays in the tray then, and vaults stay open until you "
-                                  "lock them or quit.", &settings.close_to_tray);
-    closing->setEnabled(settings.tray != TRAY_OFF);
-    connect(look, &QComboBox::currentIndexChanged, closing,
-            [closing](int i) { closing->setEnabled(i != TRAY_OFF); });
-    connect(look, &QComboBox::activated, this, [this] { changed(); });
+    closing = addCheck(to, "Closing the window minimizes it to the tray",
+                       "Vaults then stay open until you lock them or quit. Otherwise, closing "
+                       "locks them all.", &settings.close_to_tray);
+    closing->setEnabled(tray_has_place());
+    /* One does not go without the other. */
+    connect(look, &QComboBox::activated, this, [this](int i) {
+        if (i == TRAY_OFF)
+            closing->setChecked(false);
+        changed();
+    });
+    connect(closing, &QCheckBox::clicked, this, [this](bool on) {
+        if (on && look->currentIndex() == TRAY_OFF)
+            look->setCurrentIndex(TRAY_PANEL);
+    });
 }
 
 void Prefs::addAutostart(QVBoxLayout *to)
@@ -357,6 +364,7 @@ void Prefs::refresh()
         look->setCurrentIndex(settings.tray);
     look_was = settings.tray;
     look_note->setText(tray_about());
+    closing->setEnabled(tray_has_place());
 }
 
 void Prefs::apply()

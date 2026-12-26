@@ -656,7 +656,8 @@ void MainWindow::saveSize()
 void MainWindow::closeEvent(QCloseEvent *e)
 {
     e->ignore();                    /* it goes away when all is settled */
-    leave_window();
+    /* Not from in here: Qt is still busy with the window that this may hide. */
+    QTimer::singleShot(0, this, [] { leave_window(); });
 }
 
 void MainWindow::changeEvent(QEvent *e)
