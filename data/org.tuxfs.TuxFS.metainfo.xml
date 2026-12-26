@@ -45,39 +45,8 @@
     <release version="1.3.3" date="2026-12-26">
       <description>
         <ul>
-          <li>Closing the window while a vault is unlocked minimizes TuxFS to the system tray</li>
-          <li>Quitting asks first if vaults are unlocked or mounted</li>
-          <li>What is left of mounted vaults after a forced end is cleaned up at the next start</li>
-        </ul>
-      </description>
-    </release>
-    <release version="1.3.2" date="2026-12-26">
-      <description>
-        <ul>
-          <li>The icon in the system tray is there from the start, in the colour of the panel</li>
-          <li>Closing the window minimizes it to the tray more reliably, if you switch that on</li>
-          <li>The messages of the Qt version can be seen well with dark colours, too</li>
-        </ul>
-      </description>
-    </release>
-    <release version="1.3.1" date="2026-12-26">
-      <description>
-        <ul>
-          <li>Closing the window also locks vaults that are mounted as a folder, unless it is only hidden</li>
-        </ul>
-      </description>
-    </release>
-    <release version="1.3.0" date="2026-12-26">
-      <description>
-        <ul>
-          <li>An icon in the system tray, in colour or in one colour, whose menu locks and unlocks vaults</li>
-          <li>Closing the window can leave TuxFS there</li>
-        </ul>
-      </description>
-    </release>
-    <release version="1.2.0" date="2026-12-26">
-      <description>
-        <ul>
+          <li>An icon in the system tray, whose menu locks and unlocks vaults</li>
+          <li>Closing the window while a vault is unlocked minimizes TuxFS to the tray, and quitting asks first</li>
           <li>The GTK and the Qt version can be open at the same time</li>
           <li>Other programs get only the file they are to open, instead of the whole vault</li>
           <li>Large transfers show their speed and the time that is left</li>

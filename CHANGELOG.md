@@ -2,60 +2,15 @@
 
 ## 1.3.3
 
-**Changed**
+**New**
 
-- Closing the window while a vault is unlocked now minimizes TuxFS to the system tray, without having to switch that on.
-  If all vaults are locked, it ends TuxFS.
+- An icon in the system tray, in one colour that follows the panel. *Settings → System tray* also has it in colour, white
+  or black, or none at all. Its lock is open while a vault is, and its menu locks and unlocks vaults.
+- Closing the window while a vault is unlocked minimizes TuxFS to the tray, and the vaults stay usable. If all are locked,
+  it ends TuxFS. The settings have a switch for this.
 - Quitting asks first if vaults are unlocked or mounted, and then unmounts and locks them. Closing the window does the
-  same where there is no tray, or if you switch off minimizing.
-
-**Fixed**
-
-- If TuxFS is ended by force, the empty folder of a mounted vault does not stay behind any more. And if a dead mount is
-  left, because everything was killed at once, the next start of TuxFS takes it away. Before, this only happened when the
-  same vault was mounted again.
-- On some systems without systemd, TuxFS did not notice that something was already mounted in a folder.
-
-## 1.3.2
-
-**Changed**
-
-- The icon in the system tray is there from the start, in one colour that follows the panel. *Settings → System tray*
-  has others, or none. If you have already chosen one, it stays.
-- The switch for closing is now called *Closing the window minimizes it to the tray*. It also brings the icon, if you
-  have none. Before, it could not be switched on without the icon, which was easy to miss.
-- GTK version: the menu at the top right also leads to the settings and the keyboard shortcuts.
-
-**Fixed**
-
-- With that switch, closing the window ended TuxFS and locked the vaults if the panel had not shown the icon yet.
-- Qt version: short messages, such as the one about a wrong path, could hardly be seen with dark colours.
-- Qt version: a path that is not there stays in the location bar, so that you can correct it.
-
-## 1.3.1
-
-**Changed**
-
-- Closing the window now locks vaults that are mounted as a folder, too. Before, TuxFS went on for them without a
-  window. If you want that, switch on *Settings → Locking → Keep running for mounted vaults*, or let closing only hide
-  the window in the system tray.
-- If other programs still work with files of a vault, TuxFS asks before its window goes. It also notices editors that
-  have read a file and do not keep it open. Once the files are closed there, the question goes by itself.
-
-## 1.3.0
-
-**New**
-
-- An icon in the system tray, if you want one: *Settings → System tray*. It can be in colour, in one colour that follows
-  the panel, white, or black. Its lock is open while a vault is, and its menu locks and unlocks vaults.
-- With the icon, closing the window can leave TuxFS in the tray, with the vaults open. That is a switch of its own.
-  Without it, closing the window locks the vaults as before.
-- TuxFS can start with the session without showing its window: only the icon appears.
-
-## 1.2.0
-
-**New**
-
+  same where there is no tray. If other programs still work with files of a vault, TuxFS names them, and goes on by itself
+  once the files are closed there.
 - The GTK and the Qt version can be open at the same time. What is changed in one of them applies in the other at once,
   as far as it is about the list of vaults, locking, or what may leave the app. Each vault is open in only one of them:
   the other one asks whether to lock it there and open it here.
@@ -67,6 +22,7 @@
   do something else meanwhile, a notification tells when it is done.
 - When a vault is dropped among the files of an open one, TuxFS asks whether to open it or to put it in there. Vaults can
   also be dropped on the page for unlocking and on the one that greets.
+- TuxFS can start with the session without showing its window: only the icon appears.
 - *Settings → Other → Entry in the applications menu*, for the AppImages.
 
 **Changed**
@@ -77,19 +33,25 @@
 - TuxFS Qt opens a file in the tab of its folder. Going back, `Escape` and a click on the location lead to the folder in
   the same tab. The middle button, `Ctrl+Return` and *Open in new tab* give a file a tab of its own.
 - TuxFS Qt uses the file dialog of the desktop, also as an AppImage.
+- GTK version: the menu at the top right also leads to the settings and the keyboard shortcuts.
 
 **Fixed**
 
-- Closing the window locks all vaults without showing their pages for unlocking for a moment.
+- If TuxFS is ended by force, nothing of a mounted vault stays behind: what cannot be cleaned up right away is at the
+  next start.
+- When TuxFS quits, it locks all vaults without showing their pages for unlocking for a moment.
 - Going back from a picture or another file shows the folder at once, without an empty moment.
 - On a slow drive such as a USB stick, the progress was far ahead of what had really arrived there, and an export
   counted as done before it was. Now both are right.
-- AppImage and portable version: on KDE Plasma with Wayland, the windows have the icon of TuxFS.
-- TuxFS Qt: in dark colours, example texts could hardly be read, and check boxes and fields had no visible edges.
-- TuxFS Qt: on Plasma 6, a double click on a folder could also open the file that then was below the pointer.
-- TuxFS Qt: with some sizes of the icons, those of folders were tiny.
 - When quitting, the repair data of the vault that was locked last was not brought up to date.
 - If settings or the list of vaults cannot be saved, because the disk is full for example, TuxFS says so and tries again.
+- On some systems without systemd, TuxFS did not notice that something was already mounted in a folder.
+- AppImage and portable version: on KDE Plasma with Wayland, the windows have the icon of TuxFS.
+- TuxFS Qt: in dark colours, short messages and example texts could hardly be read, and check boxes and fields had no
+  visible edges.
+- TuxFS Qt: a path that is not there stays in the location bar, so that you can correct it.
+- TuxFS Qt: on Plasma 6, a double click on a folder could also open the file that then was below the pointer.
+- TuxFS Qt: with some sizes of the icons, those of folders were tiny.
 
 ## 1.1.2
 
