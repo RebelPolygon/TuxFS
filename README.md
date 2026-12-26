@@ -10,6 +10,12 @@
   <a href="COPYING"><img src="https://img.shields.io/badge/licence-AGPL--3.0--or--later-2f855a" alt="Licence: AGPL 3 or later"></a>
 </p>
 
+> [!IMPORTANT]
+> **TuxFS is a personal experiment that I am sharing publicly. Please treat it as one.** Both vault formats were
+> implemented anew, with the help of an AI, and nobody else has reviewed the code yet. It is tested heavily against the
+> official programs, but keep a backup of what matters to you. You are not tied to it: `gocryptfs` and `cryfs` open the
+> same vaults.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/files-dark.png">
   <img src="docs/images/files-light.png" alt="A vault with pictures, films and documents, shown as tiles with previews">
@@ -21,11 +27,6 @@ and texts without a decrypted copy ever touching the disk, or mount it as a norm
 
 It is a port of [DroidFS](https://github.com/hardcore-sushi/DroidFS) from Android to the desktop: new code in plain C,
 with C++ for the Qt window, that needs nothing but the toolkit of your desktop and OpenSSL's libcrypto.
-
-> [!IMPORTANT]
-> Both formats were implemented anew for TuxFS, with the help of an AI, and nobody outside of the project has reviewed
-> the code yet. It is tested heavily against the official programs, but it is young: **keep a backup of what matters to
-> you.** You are not tied to it, as `gocryptfs` and `cryfs` open the same vaults.
 
 ## Two versions, one for each kind of desktop
 
