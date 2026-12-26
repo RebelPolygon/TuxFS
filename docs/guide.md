@@ -34,29 +34,29 @@ with `tuxfs-qt` or `TuxFS-Qt`.
 **Ubuntu 24.04, Debian 13, Mint 22 and newer**
 
 ```bash
-sudo apt install ./tuxfs_1.3.0-1_amd64.deb
+sudo apt install ./tuxfs_1.3.1-1_amd64.deb
 ```
 
 **Arch and relatives**
 
 ```bash
-sudo pacman -U tuxfs-1.3.0-1-x86_64.pkg.tar.zst
+sudo pacman -U tuxfs-1.3.1-1-x86_64.pkg.tar.zst
 ```
 
 **Any other system, such as Fedora or openSUSE: the AppImage**
 
 ```bash
-chmod +x TuxFS-1.3.0-x86_64.AppImage
+chmod +x TuxFS-1.3.1-x86_64.AppImage
 ```
 
 ```bash
-./TuxFS-1.3.0-x86_64.AppImage
+./TuxFS-1.3.1-x86_64.AppImage
 ```
 
 With *Settings → Other → Entry in the applications menu*, it is among your other programs afterwards, and opens vault
 files. If you move the AppImage, start it once from its new place.
 
-**From a USB stick:** unpack `tuxfs-1.3.0-x86_64-portable.tar.xz` there and start `tuxfs` in the folder. It keeps its
+**From a USB stick:** unpack `tuxfs-1.3.1-x86_64-portable.tar.xz` there and start `tuxfs` in the folder. It keeps its
 settings in that folder, and finds vaults on the same stick again on other computers.
 
 The AppImage and the portable folder bring everything along, down to the C library and the video decoders. Only
@@ -132,8 +132,12 @@ that includes the subtitles that belong to it. The program sees nothing else of 
 Every program you run can use it until the vault is locked. TuxFS does not need the official `gocryptfs` or `cryfs`
 for that.
 
-If you close the window while a vault is mounted, TuxFS goes on without it and says so in a notification. If you have
-switched on the [icon in the system tray](#in-the-system-tray), it shows that too, and its menu can lock the vault.
+Closing the window locks all vaults, also the mounted ones. If other programs still work with files of them, TuxFS asks
+first. There are two ways to use the folder without the window:
+
+- Let closing only hide the window, see [In the system tray](#in-the-system-tray).
+- Or switch on *Settings → Locking → Keep running for mounted vaults*. TuxFS then says in a notification that they are
+  still open.
 
 Other programs may leave traces of what they open: preview pictures in `~/.cache/thumbnails` and names in the list of
 recently used files. TuxFS removes both for its mounted folders when a vault is locked, but it cannot know about
@@ -173,6 +177,8 @@ Ubuntu already has. Where there is no such place, closing the window works as us
 desktop (GNOME Keyring, KWallet, KeePassXC and others). Whoever can unlock your session can open the vault then.
 
 A vault can also be opened when TuxFS starts, and TuxFS when you log in. Both together mount a vault without a window.
+If you show the window later, closing it locks the vault, unless you have chosen one of the two ways
+[to keep using it](#mounting-a-vault-as-a-folder).
 
 ## Repair data
 
@@ -263,7 +269,7 @@ Not every program can show JPEG XL yet, which matters if you mount the vault or 
   Start it with `TUXFS_SAFE=1` in front:
 
   ```bash
-  TUXFS_SAFE=1 ./TuxFS-1.3.0-x86_64.AppImage
+  TUXFS_SAFE=1 ./TuxFS-1.3.1-x86_64.AppImage
   ```
 
 - **Films do not play:** the settings list at the end which parts are missing and what their packages are called.

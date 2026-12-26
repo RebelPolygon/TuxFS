@@ -262,7 +262,7 @@ Prefs::Prefs()
     addCheck(p, "Lock before the computer sleeps", {}, &settings.lock_on_suspend);
     addCheck(p, "Keep running for mounted vaults",
              "Closing the window then leaves them usable. Otherwise it locks every vault.",
-             &settings.keep_in_background);
+             &settings.stay_for_mounted);
     addAutostart(p);
     p->addStretch();
 

@@ -84,8 +84,8 @@ def main():
         ok = got == want; bad += not ok; print(f"{what:<72} ok" if ok else f"{what:<72} FAILED\n    got: {got}\n    not: {want}", flush=True)
 
     class Tool:
-        def __init__(self):
-            self.p = subprocess.Popen([build + "/twintool", "Tray", "bus"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
+        def __init__(self, answer="1"):
+            self.p = subprocess.Popen([build + "/twintool", "Tray", "bus"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env | {"ANSWER": answer})
             os.set_blocking(self.p.stdout.fileno(), False); self.rest = ""; self.answer()
         def answer(self):
             def read():
@@ -136,6 +136,19 @@ def main():
     t.do("set", "tray", 0); is_("switched off: it is gone", bool(Panel.wait(lambda: not panel.there())), True)
     t.do("set", "tray", 2); is_("  and on again", len(Panel.wait(panel.there) or []), 1); item = panel.there()[0]
     panel.click(item, panel.menu(item)["Quit"]); is_("quitting ends it", t.ended(), True)
+
+    if os.access("/dev/fuse", os.R_OK | os.W_OK) and shutil.which("fusermount3"):
+        folder = home + "/Vaults/B"; there = lambda: os.path.ismount(folder)
+        def mounted(*args):
+            t = Tool(*args); t.do("set", "tray", 0); t.do("unlock", "B"); t.do("store", "B", "/x"); t.do("act", "B", "mount"); Panel.wait(there); return t
+        t = mounted(); is_("a mounted vault", there(), True); t.do("close"); is_("  closing the window locks it as well", (t.ended(), there()), (True, False))
+        t = mounted("0"); f = open(folder + "/x"); told = t.do("close")
+        is_("a program uses a file of it: asks first", (told[:1], "python" in "".join(told[1:]), t.do("hidden"), there()), (["“B” is in use by other programs"], True, ["no"], True))
+        f.close(); t.do("close"); is_("  it does not any more: no question", (t.ended(), there()), (True, False))
+        t = mounted(); t.do("set", "stay_for_mounted", 1); t.do("close"); is_("with the switch, it stays mounted without the window", (t.do("hidden"), there()), (["yes"], True))
+        t.do("act", "B", "unmount"); is_("  until it is unmounted: then the program ends", (t.ended(), there()), (True, False))
+    else:
+        print("no FUSE here: closing with a mounted vault is left out")
     shutil.rmtree(home, ignore_errors=True); return 1 if bad else 0
 
 

@@ -426,6 +426,25 @@ char *vault_users(TfVault *tv)
     return g_strjoinv(", ", (char **)names->pdata);
 }
 
+const char *has_or_have(const char *users)
+{
+    return strstr(users, ", ") ? "still have" : "still has";
+}
+
+static void look_at_use(Mount *m, gpointer used)
+{
+    if (mount_use(m) == MOUNT_IN_USE)
+        *(bool *)used = true;
+}
+
+bool vault_in_use(TfVault *tv)
+{
+    bool used = false;
+    opened_each(tv, look_at_use, &used);
+    g_auto(GStrv) users = !used && tv->mount ? mount_users(tv->mount) : NULL;
+    return used || (users && users[0]);
+}
+
 TfVault *vaults_find_path(const char *path)
 {
     g_autofree char *want = realpath(path, NULL);

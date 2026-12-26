@@ -75,6 +75,7 @@ static void setting(const char *key, const char *value)
         {"close_to_tray", NULL, &settings.close_to_tray},
         {"idle_minutes", &settings.idle_minutes, NULL},
         {"sort_key", &settings.sort_key, NULL},
+        {"stay_for_mounted", NULL, &settings.stay_for_mounted},
         {"tray", &settings.tray, NULL},
         {"volume", &settings.volume, NULL},
     };
@@ -165,6 +166,7 @@ int main(int argc, char **argv)
         tray_init();
     }
     nofront_end = quit;
+    nofront_later = true;
     g_io_add_watch(in, G_IO_IN | G_IO_HUP, told, NULL);
     over();
     g_main_loop_run(loop);

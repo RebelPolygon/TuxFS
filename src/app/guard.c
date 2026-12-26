@@ -54,8 +54,8 @@ static void locked(TfVault *tv, GError *error, gpointer data)
         /* Pulling the folder away could destroy somebody's unsaved work. */
         if (!tv->told) {
             g_autofree char *names = vault_users(tv);
-            still_open(tv, "“%s” is still open because %s uses files of it.", tv->name,
-                       *names ? names : "another program");
+            still_open(tv, "“%s” is not locked because %s %s files of it open.", tv->name,
+                       *names ? names : "another program", has_or_have(names));
         }
     } else if (g_error_matches(error, VAULT_ERROR, VAULT_ERROR_UNWRITTEN)) {
         still_open(tv, "“%s” is still open because the last changes to it could not be "

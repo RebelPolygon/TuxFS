@@ -7,6 +7,7 @@
 
 int nofront_said;                   /* results that were told, and questions denied */
 int nofront_hidden;                 /* how often the window went away */
+bool nofront_later;                 /* answers come as from a user, not while being asked */
 void (*nofront_end)(void);
 
 void front_start(GApplication *app) {}
@@ -30,15 +31,32 @@ void front_toast(const char *text)
     nofront_said++;
 }
 
+typedef struct {
+    AnswerFunc func;
+    int        response;
+    unsigned   checked;
+    gpointer   data;
+} Answer;
+
+static gboolean answer(gpointer data)
+{
+    const Answer *a = data;
+    a->func(a->response, a->checked, a->data);
+    return G_SOURCE_REMOVE;
+}
+
 /* The answer to all questions is $ANSWER, with $CHECKED for the boxes. */
 gpointer front_ask(const Question *q, AnswerFunc func, gpointer data)
 {
-    const char *answer = g_getenv("ANSWER"), *checked = g_getenv("CHECKED");
-    const int response = answer ? atoi(answer) : -1;
+    const char *said = g_getenv("ANSWER"), *checked = g_getenv("CHECKED");
+    const int response = said ? atoi(said) : -1;
+    const Answer a = {func, response, checked ? (unsigned)atoi(checked) : q->checked, data};
     printf("%s\n%s\n%s\n", q->title, q->body ? q->body : "", q->lines ? q->lines : "");
     nofront_said += !func || response < 1;
-    if (func)
-        func(response, checked ? (unsigned)atoi(checked) : q->checked, data);
+    if (func && nofront_later)
+        g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, answer, g_memdup2(&a, sizeof a), g_free);
+    else if (func)
+        func(a.response, a.checked, data);
     return NULL;
 }
 

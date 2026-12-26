@@ -110,9 +110,9 @@ static void end_done(gpointer data)
         g_autofree char *users = vault_users(e->tv), *names = opened_names(e->tv);
         g_autofree char *title = g_strdup_printf("%s is in use", names);
         g_autofree char *body = g_strdup_printf(
-            "%s%s it open. Close it there first. Going on anyway takes it away from that "
-            "program, and unsaved work may be lost.",
-            *users ? users : "Another program", " has");
+            "%s %s it open. Close it there first. Going on anyway takes it away from there, "
+            "and unsaved work may be lost.", *users ? users : "Another program",
+            has_or_have(users));
         Question q = {.title = title, .body = body, .labels = {"Cancel", "Take it away"},
                       .destructive = true, .about = e->tv->vault};
         front_ask(&q, force_answered, g_object_ref(e->tv));

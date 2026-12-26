@@ -107,9 +107,9 @@ static void unmounted(TfVault *tv, GError *error, gpointer data)
     g_autofree char *title =
         g_strdup_printf("“%s” is in use by other programs", tv->name);
     g_autofree char *body = g_strdup_printf(
-        "%s%sClose the files there first. Going on anyway takes them away from "
-        "those programs, and unsaved work may be lost.", names,
-        *names ? " still has files open in the mounted folder. " : "");
+        "%s %s files open in the mounted folder. Close them there first. Going on anyway "
+        "takes them away from there, and unsaved work may be lost.",
+        *names ? names : "Another program", has_or_have(names));
     Question q = {.title = title, .body = body, .labels = {"Cancel", "Unmount anyway"},
                   .destructive = true};
     front_ask(&q, force_unmount, g_object_ref(tv));

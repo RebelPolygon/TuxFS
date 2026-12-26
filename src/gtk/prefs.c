@@ -303,7 +303,7 @@ void prefs_show(void)
                &settings.lock_on_suspend);
     add_switch(card, "Keep running for mounted vaults",
                "Closing the window then leaves them usable. Otherwise it locks "
-               "every vault.", &settings.keep_in_background);
+               "every vault.", &settings.stay_for_mounted);
 
     if (autostart_possible()) {
         w = gtk_switch_new();

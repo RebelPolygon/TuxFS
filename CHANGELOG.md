@@ -1,5 +1,15 @@
 # Changes
 
+## 1.3.1
+
+**Changed**
+
+- Closing the window now locks vaults that are mounted as a folder, too. Before, TuxFS went on for them without a
+  window. If you want that, switch on *Settings → Locking → Keep running for mounted vaults*, or let closing only hide
+  the window in the system tray.
+- If other programs still work with files of a vault, TuxFS asks before its window goes. It also notices editors that
+  have read a file and do not keep it open.
+
 ## 1.3.0
 
 **New**

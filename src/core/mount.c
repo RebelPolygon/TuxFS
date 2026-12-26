@@ -1425,10 +1425,23 @@ bool mount_in_way(const char *folder)
     return is_mounted(folder) && !(stat(folder, &st) && errno == ENOTCONN);
 }
 
-char **mount_users(const Mount *m)
+char **mount_users(Mount *m)
 {
     g_autoptr(GHashTable) names =
         g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    GHashTableIter it;
+    gpointer pid, start;
+    g_mutex_lock(&m->nodes_lock);
+    if (m->users)
+        g_hash_table_iter_init(&it, m->users);
+    while (m->users && g_hash_table_iter_next(&it, &pid, &start)) {
+        char *name = NULL;
+        if (process_start(GPOINTER_TO_INT(pid), &name) == *(const guint64 *)start)
+            g_hash_table_add(names, name);
+        else
+            g_free(name);
+    }
+    g_mutex_unlock(&m->nodes_lock);
     size_t len = strlen(m->folder);
     DIR *proc = opendir("/proc");
     for (struct dirent *de; proc && (de = readdir(proc));) {

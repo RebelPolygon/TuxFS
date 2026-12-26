@@ -44,7 +44,8 @@ bool        mount_is_gone(Mount *m);    /* detached by somebody else */
  * success m is freed, and so is the folder if mount_new() created it. */
 bool mount_free(Mount *m, bool force, GError **error);
 
-/* Names of the programs that have something in the folder open. */
-char **mount_users(const Mount *m);
+/* Names of the programs that have something in the folder open. For single files, also of
+ * those that had them open and are still running, as far as they can be told. */
+char **mount_users(Mount *m);
 
 #endif

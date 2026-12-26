@@ -52,7 +52,7 @@ static const struct {
     {"idle_minutes", T_INT, offsetof(Settings, idle_minutes), 0, 0, 1440, true},
     F_RULE(lock_on_screen_lock, true),
     F_RULE(lock_on_suspend, true),
-    F_RULE(keep_in_background, true),
+    F_RULE(stay_for_mounted, false),
     {"tray", T_INT, offsetof(Settings, tray), TRAY_OFF, TRAY_OFF, TRAY_BLACK, true},
     F_RULE(close_to_tray, false),
     {"mount_dir", T_STRING, offsetof(Settings, mount_dir), 0, 0, 0, true},

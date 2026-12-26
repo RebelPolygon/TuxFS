@@ -46,7 +46,7 @@ typedef struct {
     bool  allow_export, allow_open_with, allow_mount, allow_saved_keys;
     bool  remove_traces;
     int   idle_minutes;             /* 0 = never */
-    bool  lock_on_screen_lock, lock_on_suspend, keep_in_background;
+    bool  lock_on_screen_lock, lock_on_suspend, stay_for_mounted;
     int   tray;                     /* TrayLook */
     bool  close_to_tray;            /* closing the window only hides it then */
     char *mount_dir;                /* "" = ~/Vaults */
@@ -155,6 +155,9 @@ TfVault    *vaults_mounted_at(const char *path, char **inner);
 /* Whether other programs can get at something in it. */
 bool        vault_is_out(TfVault *tv);
 char       *vault_users(TfVault *tv);       /* the names of those that do: "mpv, kate" */
+const char *has_or_have(const char *users);
+/* Whether they still work with it. Of some programs in a sandbox, that cannot be told: yes. */
+bool        vault_in_use(TfVault *tv);
 /* Where vaults are mounted unless they have a place of their own, and an unused folder with
  * this name, or almost, in there; the latter for any thread */
 char       *mount_base(void);

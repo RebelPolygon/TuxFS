@@ -17,6 +17,7 @@ typedef struct {
     LockFlags flags;
     bool      discard, stop;        /* the answers for a text, a running operation */
     bool      saving, locking;
+    bool      looked;               /* for programs that use it */
     bool      ready;                /* locked, or the user wants to keep it open */
     Ask       ask;
     char     *why;                  /* for ASK_UNWRITTEN */
@@ -216,9 +217,10 @@ static void ask_now(Leaver *l)
         g_autofree char *names = vault_users(l->tv);
         title = g_strdup_printf("“%s” is in use by other programs", l->tv->name);
         /* Names what keeps the folder busy, as "device is busy" helps nobody. */
-        body = g_strdup_printf("%s%sClose the files there first. Going on anyway takes them "
-                               "away from those programs, and unsaved work may be lost.",
-                               names, *names ? " still has files of it open. " : "");
+        body = g_strdup_printf("%s %s files of it open. Close them there first. Going on "
+                               "anyway takes them away from there, and unsaved work may be "
+                               "lost.", *names ? names : "Another program may",
+                               *names ? has_or_have(names) : "still have");
         q.labels[1] = button = g_strdup_printf("%s anyway", quit ? "Quit" : "Lock");
     } else {
         title = g_strdup_printf("The last changes to “%s” could not be written", l->tv->name);
@@ -270,6 +272,13 @@ static bool questions(Leaver *l)
         l->ask = ASK_TEXT;
     else if (!l->stop && !current->stop && l->tv->vault && activity_running(l->tv))
         l->ask = ASK_WORK;
+    else if (quitting() && !l->looked && l->tv->vault && vault_is_out(l->tv)) {
+        /* Now, as the window would have to come back for it otherwise. And an editor does not
+         * keep the file open, but wants to save it later. */
+        l->looked = true;
+        if (vault_in_use(l->tv))
+            l->ask = ASK_USERS;
+    }
     return l->ask != ASK_NOTHING;
 }
 
@@ -414,7 +423,7 @@ void leave_window(void)
 {
     if (settings.close_to_tray && background_to_tray())
         return;
-    if (settings.keep_in_background && vaults_mounted(NULL))
+    if (settings.stay_for_mounted && vaults_mounted(NULL))
         leave_some(true, true, LEAVE_HIDE);
     else
         leave_all(LEAVE_QUIT);
