@@ -118,7 +118,8 @@ void MainWindow::makeActions()
             p->close();
     });
     const auto step = [this](int by) {
-        tabs->setCurrentIndex((tabs->currentIndex() + tabs->count() + by) % tabs->count());
+        if (tabs->count())
+            tabs->setCurrentIndex((tabs->currentIndex() + tabs->count() + by) % tabs->count());
     };
     next_tab = act("go-next-view", "Next tab", "Ctrl+Tab Ctrl+PgDown", [step] { step(1); });
     previous_tab = act("go-previous-view", "Previous tab", "Ctrl+Shift+Tab Ctrl+PgUp",
@@ -410,6 +411,10 @@ void MainWindow::select(TfVault *tv)
 void MainWindow::replace(Page *old, Page *now)
 {
     const int i = tabs->indexOf(old);
+    if (i < 0) {                    /* it is on its way out already */
+        dispose(now);
+        return;
+    }
     const bool shown = tabs->currentIndex() == i;
     setUpdatesEnabled(false);
     insert(now, i);
@@ -427,6 +432,10 @@ void MainWindow::replace(Page *old, Page *now)
 void MainWindow::cover(FolderPage *files, Viewer *v)
 {
     const int i = tabs->indexOf(files);
+    if (i < 0) {                    /* another file covers it by now */
+        dispose(v);
+        return;
+    }
     v->under = files;
     setUpdatesEnabled(false);
     insert(v, i);

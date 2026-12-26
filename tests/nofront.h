@@ -5,6 +5,7 @@
 
 #include "app/front.h"
 
-extern int nofront_said;
+extern int nofront_said, nofront_hidden;
+extern void (*nofront_end)(void);       /* what front_end() does, or NULL */
 
 #endif

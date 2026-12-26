@@ -20,6 +20,7 @@ typedef struct {
     Mount  *mount;                  /* NULL once it has ended */
     char   *path, *folder;
     gint64  since;
+    gint64  asked;                  /* the user has chosen "Open with" for it, the last time */
     int     idle;                   /* how many looks ago the last program had ended */
 } Opened;
 
@@ -30,8 +31,14 @@ static void opened_free(Opened *o)
     g_free(o);
 }
 
+static gint64 seconds_now(void)
+{
+    return g_get_real_time() / G_USEC_PER_SEC;
+}
+
 /* ---- ending them ----------------------------------------------------------------------- */
 
+/* Not while tv->opening says that some are on their way. */
 GPtrArray *opened_take(TfVault *tv)
 {
     GPtrArray *all = tv->opened;
@@ -78,6 +85,8 @@ typedef struct {
 
 static void end_start(TfVault *tv, GPtrArray *all, bool force, bool asked);
 
+static bool program_ends;
+
 static void end_run(gpointer data)
 {
     Ending *e = data;
@@ -94,7 +103,8 @@ static void force_answered(int response, unsigned checked, gpointer data)
 static void end_done(gpointer data)
 {
     Ending *e = data;
-    opened_return(e->tv, e->all, false);
+    opened_return(e->tv, e->all, program_ends);
+    e->tv->opening--;
     tf_vault_changed(e->tv);
     if (e->asked && g_error_matches(e->error, G_IO_ERROR, G_IO_ERROR_BUSY)) {
         g_autofree char *users = vault_users(e->tv), *names = opened_names(e->tv);
@@ -121,7 +131,15 @@ static void end_start(TfVault *tv, GPtrArray *all, bool force, bool asked)
     e->all = all;
     e->force = force;
     e->asked = asked;
+    tv->opening++;
     run_async(end_run, end_done, e);
+}
+
+void opened_finish(TfVault *tv)
+{
+    program_ends = true;
+    while (tv->opening)
+        g_main_context_iteration(NULL, TRUE);
 }
 
 void opened_end_all(TfVault *tv)
@@ -139,7 +157,7 @@ static bool is_over(Opened *o)
     o->idle = use == MOUNT_DONE ? o->idle + 1 : 0;
     return o->idle > GRACE ||
            (use == MOUNT_UNUSED &&
-            g_get_real_time() / G_USEC_PER_SEC - o->since > UNUSED_SECONDS);
+            seconds_now() - o->asked > UNUSED_SECONDS);
 }
 
 static gboolean look_after(gpointer timer)
@@ -234,8 +252,10 @@ static void open_run(gpointer data)
     g_mutex_unlock(&one_at_a_time);
 }
 
-static void launch(const Opened *o, Vault *v)
+static void launch(Opened *o, Vault *v)
 {
+    o->asked = seconds_now();
+    o->idle = 0;
     g_autofree char *file = g_build_filename(o->folder, vault_path_name(o->path), NULL);
     front_launch(file, LAUNCH_CHOOSE, !vault_read_only(v));
 }
@@ -249,17 +269,20 @@ static void open_done(gpointer data)
         new->path = g_strdup(o->path);
         new->folder = g_strdup(mount_folder(o->mount));
         new->since = mount_since(o->mount);
-        g_ptr_array_add(o->tv->opened, new);
-        if (o->tv->vault == o->vault) {
+        if (o->tv->closing) {       /* too late: locking waits for this */
+            GPtrArray *one = g_ptr_array_new();
+            g_ptr_array_add(one, new);
+            end_start(o->tv, one, true, false);
+        } else {
+            g_ptr_array_add(o->tv->opened, new);
             launch(new, o->vault);
             start_looking();
             tf_vault_changed(o->tv);
-        } else {                    /* it was locked in the meantime */
-            end_start(o->tv, opened_take(o->tv), true, false);
         }
     } else {
         vault_tell_error(o->tv, o->error);
     }
+    o->tv->opening--;
     g_clear_error(&o->error);
     vault_unref(o->vault);
     g_object_unref(o->tv);
@@ -274,7 +297,6 @@ void opened_add(TfVault *tv, const char *path)
     for (guint i = 0; i < tv->opened->len; i++) {
         Opened *known = tv->opened->pdata[i];
         if (g_str_equal(known->path, path) && !mount_is_gone(known->mount)) {
-            known->idle = 0;
             launch(known, tv->vault);
             return;
         }
@@ -286,6 +308,7 @@ void opened_add(TfVault *tv, const char *path)
     o->base = mount_base();
     o->name = g_strdup(tv->name);
     o->film = file_kind(vault_path_name(path), S_IFREG) == FILE_VIDEO;
+    tv->opening++;
     run_async(open_run, open_done, o);
 }
 

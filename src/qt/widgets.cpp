@@ -514,6 +514,11 @@ void OptionCard::paintEvent(QPaintEvent *)
                   on || keys ? 1.6 : 1));
     p.setBrush(on ? mix(accent, ground, 0.14) : mix(text, ground, underMouse() ? 0.07 : 0.03));
     p.drawRoundedRect(rect().toRectF().adjusted(1, 1, -1, -1), 8, 8);
+    if (keys) {                     /* the one that is chosen has such an edge anyway */
+        p.setPen(QPen(mix(text, ground, 0.75), 1, Qt::DotLine));
+        p.setBrush(Qt::NoBrush);
+        p.drawRoundedRect(rect().toRectF().adjusted(5, 5, -5, -5), 5, 5);
+    }
 
     const int side = style()->pixelMetric(QStyle::PM_ExclusiveIndicatorWidth, &o, this);
     const int line = fontMetrics().height();

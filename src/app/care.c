@@ -82,7 +82,8 @@ static void make(TfVault *tv, int percent, bool quiet)
 
 void repair_after_lock(TfVault *tv)
 {
-    if (tv->repair && !activity_running(tv))
+    /* If another TuxFS waits for the vault, that one will do it. */
+    if (tv->repair && g_get_monotonic_time() > tv->wanted && !activity_running(tv))
         make(tv, tv->repair, true);
 }
 

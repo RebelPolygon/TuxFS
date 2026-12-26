@@ -33,10 +33,22 @@ private:
     QComboBox        *idle;
     QCheckBox        *autostart = nullptr, *launcher = nullptr;
     QLineEdit        *mount_place;
-    QByteArray        mount_dir = settings.mount_dir;
+    /* As it is chosen here, and as it was last time. */
+    QByteArray        mount_dir = settings.mount_dir, mount_was = mount_dir;
+    int               idle_was = 0;
 };
 
 static const int idle_minutes[] = {0, 1, 2, 5, 10, 15, 30, 60, 120, 240};
+
+/* The number of the longest time that is not longer than this. */
+static int idle_choice(int minutes)
+{
+    int found = 0;
+    for (int i = 0; i < int(G_N_ELEMENTS(idle_minutes)); i++)
+        if (minutes >= idle_minutes[i])
+            found = i;
+    return found;
+}
 
 /* An icon, and the title beside it. */
 class PageDelegate : public QStyledItemDelegate {
@@ -128,9 +140,8 @@ void Prefs::addIdle(QVBoxLayout *to)
     idle = new QComboBox;
     idle->addItems({"Never", "1 minute", "2 minutes", "5 minutes", "10 minutes", "15 minutes",
                     "30 minutes", "1 hour", "2 hours", "4 hours"});
-    for (int i = 0; i < int(G_N_ELEMENTS(idle_minutes)); i++)
-        if (settings.idle_minutes >= idle_minutes[i])
-            idle->setCurrentIndex(i);
+    idle_was = idle_choice(settings.idle_minutes);
+    idle->setCurrentIndex(idle_was);
     title->setBuddy(idle);
     row->setSpacing(12);
     connect(idle, &QComboBox::currentIndexChanged, this, [this] { changed(); });
@@ -294,6 +305,16 @@ void Prefs::refresh()
         if (!touched)
             c.box->setChecked(c.was);
     }
+    const QSignalBlocker quiet(idle);
+    const bool other_time = idle->currentIndex() != idle_was, other_place = mount_dir != mount_was;
+    idle_was = idle_choice(settings.idle_minutes);
+    mount_was = settings.mount_dir;
+    if (!other_time)
+        idle->setCurrentIndex(idle_was);
+    if (!other_place) {
+        mount_dir = mount_was;
+        showMountDir();
+    }
 }
 
 void Prefs::apply()
@@ -304,9 +325,15 @@ void Prefs::apply()
             *c.setting = c.box->isChecked();
         c.was = *c.setting;
     }
-    settings.idle_minutes = idle_minutes[idle->currentIndex()];
-    g_free(settings.mount_dir);
-    settings.mount_dir = g_strdup(mount_dir);
+    /* The other TuxFS may have changed what was not changed here. */
+    if (idle->currentIndex() != idle_was)
+        settings.idle_minutes = idle_minutes[idle->currentIndex()];
+    if (mount_dir != mount_was) {
+        g_free(settings.mount_dir);
+        settings.mount_dir = g_strdup(mount_dir);
+    }
+    idle_was = idle->currentIndex();
+    mount_was = mount_dir;
     settings_save();
     settings_tell();
     if (autostart && autostart->isChecked() != autostart_get() &&
@@ -320,6 +347,7 @@ void Prefs::apply()
         toast("That did not work: %s", e->message);
         launcher->setChecked(launcher_get());
     }
+    QGuiApplication::setDesktopFileName(app_window_id(nullptr, 0));     /* of new windows */
     buttons->button(QDialogButtonBox::Apply)->setEnabled(false);
 }
 

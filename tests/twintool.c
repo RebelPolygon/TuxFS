@@ -50,6 +50,23 @@ static void list(void)
     }
 }
 
+/* How long the window stands still because of it. */
+static void import(TfVault *tv, const char *path)
+{
+    GSList one = {g_file_new_for_path(path), NULL};
+    const gint64 before = g_get_monotonic_time();
+    files_import(tv, &one, "/");
+    puts(g_get_monotonic_time() - before < G_USEC_PER_SEC ? "at once" : "too long");
+    activity_cancel(NULL);
+    g_object_unref(one.data);
+}
+
+static void quit(void)
+{
+    printf("hidden %d times\n", nofront_hidden);
+    g_main_loop_quit(loop);
+}
+
 static void setting(const char *key, const char *value)
 {
     const struct { const char *name; int *number; bool *yes; } all[] = {
@@ -105,6 +122,19 @@ static gboolean told(GIOChannel *in, GIOCondition c, gpointer data)
         setting(a, b);
     else if (g_str_equal(cmd, "state"))
         puts(named(a)->vault ? "open" : "locked");
+    else if (g_str_equal(cmd, "act"))
+        vault_act(named(a), b);
+    else if (g_str_equal(cmd, "store"))
+        puts(vault_store(named(a)->vault, b, "important", 9) ? "failed" : "done");
+    else if (g_str_equal(cmd, "import"))
+        import(named(a), b);
+    else if (g_str_equal(cmd, "place")) {
+        g_autofree char *base = mount_base(), *place = mount_place(base, a);
+        puts(place);
+    } else if (g_str_equal(cmd, "quit")) {
+        leave_all(LEAVE_QUIT);
+        return G_SOURCE_CONTINUE;
+    }
     over();
     return G_SOURCE_CONTINUE;
 }
@@ -120,9 +150,11 @@ int main(int argc, char **argv)
     vaults_load();
     settings_watch();
     vaults_watch();
+    nofront_end = quit;
     g_io_add_watch(in, G_IO_IN | G_IO_HUP, told, NULL);
     over();
     g_main_loop_run(loop);
     vaults_lock_all_now();
+    over();
     return 0;
 }

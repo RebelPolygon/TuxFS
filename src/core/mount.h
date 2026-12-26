@@ -30,10 +30,12 @@ Mount *mount_files(Vault *v, const char *dir, char *const *names, const char *fo
  * whose end cannot be noticed, it stays IN_USE. */
 typedef enum { MOUNT_UNUSED, MOUNT_IN_USE, MOUNT_DONE } MountUse;
 MountUse mount_use(Mount *m);
-/* Whether something is mounted there already, by whomever. */
+/* Whether something is mounted there already, by whomever. Not if it is only left from a
+ * crash. */
 bool   mount_in_way(const char *folder);
 const char *mount_folder(const Mount *m);
-/* Where a path in it leads to in the vault, or NULL if it is not in there. */
+/* Where a path in it leads to in the vault, or NULL if it is not in there, or not all of it
+ * can be seen there. */
 char       *mount_inner(const Mount *m, const char *path);
 gint64      mount_since(const Mount *m);        /* seconds since 1970 */
 bool        mount_is_gone(Mount *m);    /* detached by somebody else */

@@ -1,4 +1,4 @@
-.TH TUXFS 1 2026-12-25 "TuxFS 1.1.2"
+.TH TUXFS 1 2026-12-27 "TuxFS 1.2.0"
 .SH NAME
 tuxfs, tuxfs\-qt \- open, create and mount gocryptfs and CryFS vaults
 .SH SYNOPSIS
@@ -13,7 +13,7 @@ right in the program, or the vault can be mounted as a normal folder.
 .B tuxfs
 is the version made with GTK,
 .B tuxfs\-qt
-the one made with Qt. They have the same options, settings and list of vaults.
+the one made with Qt. They have the same options, settings and list of vaults, and can run at the same time.
 .PP
 Each \fIVAULT\fR given is added to the list of vaults, unless it is there already. It is either a folder with a
 .I gocryptfs.conf
@@ -43,7 +43,8 @@ What TuxFS remembers about CryFS vaults to notice when old files are put back, a
 vaults in a single file while they are open.
 .TP
 .I ~/Vaults/
-Where vaults are mounted, unless another folder is chosen in the settings.
+Where vaults are mounted, and where files are that are opened with other programs, unless another folder is chosen in the
+settings.
 .SH NOTES
 A
 .I .tuxvault

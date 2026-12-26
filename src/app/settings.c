@@ -196,16 +196,25 @@ static void copy_field(Settings *to, const Settings *from, size_t i)
     }
 }
 
+static bool changed_here(void)
+{
+    for (size_t i = 0; i < G_N_ELEMENTS(fields); i++)
+        if (!same(&settings, &known, i))
+            return true;
+    return false;
+}
+
 /* What was changed here goes into the file, and a rule that was changed elsewhere comes from
- * there. Whether there was such a rule. */
-static bool merge(GKeyFile *kf, bool *ours)
+ * there. Whether there was such a rule. all: the file is not there any more or makes no
+ * sense, so it gets everything. */
+static bool merge(GKeyFile *kf, bool all, bool *ours)
 {
     Settings file = {0};
     bool theirs = false;
     for (size_t i = 0; i < G_N_ELEMENTS(fields); i++) {
         const void *p = (const char *)&settings + fields[i].offset;
         read_field(kf, &file, i);
-        const bool changed = !same(&settings, &known, i);
+        const bool changed = all || !same(&settings, &known, i);
         if (!changed && fields[i].rule && !same(&settings, &file, i)) {
             copy_field(&settings, &file, i);
             theirs = true;
@@ -217,23 +226,43 @@ static bool merge(GKeyFile *kf, bool *ours)
             g_key_file_set_integer(kf, "tuxfs", fields[i].key, *(const int *)p);
         }
         *ours = *ours || changed;
-        copy_field(&known, &settings, i);
+        if (!changed)               /* the rest is not in the file yet */
+            copy_field(&known, &settings, i);
     }
     g_free(file.mount_dir);
     return theirs;
 }
 
-static GKeyFile *read_file(void)
+/* NULL if it cannot be read now, which says nothing about what is in it. *empty: it is not
+ * there, or makes no sense. */
+static GKeyFile *read_file(bool *empty, GError **error)
 {
-    g_autofree char *path = config_path("settings.ini");
-    GKeyFile *kf = g_key_file_new();
-    g_key_file_load_from_file(kf, path, G_KEY_FILE_KEEP_COMMENTS, NULL);
-    return kf;
+    g_autofree char *path = config_path("settings.ini"), *text = NULL;
+    g_autoptr(GKeyFile) kf = g_key_file_new();
+    g_autoptr(GError) e = NULL;
+    gsize len = 0;
+    if (!g_file_get_contents(path, &text, &len, &e) &&
+        !g_error_matches(e, G_FILE_ERROR, G_FILE_ERROR_NOENT)) {
+        g_propagate_error(error, g_steal_pointer(&e));
+        return NULL;
+    }
+    *empty = !len || !g_key_file_load_from_data(kf, text, len, G_KEY_FILE_KEEP_COMMENTS, NULL);
+    if (*empty) {
+        g_key_file_unref(kf);
+        kf = g_key_file_new();
+    }
+    return g_steal_pointer(&kf);
 }
 
 void settings_load(void)
 {
-    g_autoptr(GKeyFile) kf = read_file();
+    bool empty;
+    g_autoptr(GError) e = NULL;
+    g_autoptr(GKeyFile) kf = read_file(&empty, &e);
+    if (!kf) {
+        g_warning("%s", e->message);
+        kf = g_key_file_new();
+    }
     for (size_t i = 0; i < G_N_ELEMENTS(fields); i++) {
         read_field(kf, &settings, i);
         copy_field(&known, &settings, i);
@@ -251,43 +280,59 @@ void settings_tell(void)
 }
 
 static guint pending;
+static bool unsaved;                /* it did not work the last time */
 
-static gboolean save_now(gpointer data)
+/* told: whether anybody is there to be told about it */
+static void save_now(bool told)
 {
     g_autofree char *path = config_path("settings.ini");
     g_autoptr(GError) e = NULL;
+    bool ours = false, theirs = false, empty = false;
     const int lock = config_lock();
-    g_autoptr(GKeyFile) kf = read_file();
-    bool ours = false;
+    g_autoptr(GKeyFile) kf = read_file(&empty, &e);
     pending = 0;
-    const bool theirs = merge(kf, &ours);
-    if (ours && !g_key_file_save_to_file(kf, path, &e))
-        g_warning("%s", e->message);
+    if (kf && (!empty || changed_here()))
+        theirs = merge(kf, empty, &ours);
+    if (ours)
+        g_key_file_save_to_file(kf, path, &e);
+    unsaved = e && changed_here();
+    for (size_t i = 0; !e && i < G_N_ELEMENTS(fields); i++)
+        copy_field(&known, &settings, i);
     config_unlock(lock);
-    if (theirs && data)
+    if (theirs && told)
         settings_tell();
+    if (unsaved && told)
+        toast("The settings could not be saved: %s", e->message);
+    else if (e)
+        g_warning("%s", e->message);
+}
+
+static gboolean save_later(gpointer data)
+{
+    save_now(true);
     return G_SOURCE_REMOVE;
 }
 
 void settings_save(void)
 {
     if (!pending)
-        pending = g_timeout_add(300, save_now, &pending);
+        pending = g_timeout_add(300, save_later, NULL);
 }
 
+/* The program ends. */
 void settings_save_now(void)
 {
-    if (pending) {
+    if (pending)
         g_source_remove(pending);
-        save_now(NULL);             /* the program ends: nobody has to be told any more */
-    }
+    if (pending || unsaved)
+        save_now(false);
 }
 
 static void file_changed(void)
 {
     if (pending)
         g_source_remove(pending);
-    save_now(&pending);
+    save_now(true);
 }
 
 void settings_watch(void)

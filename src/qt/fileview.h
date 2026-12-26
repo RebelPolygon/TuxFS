@@ -115,6 +115,7 @@ private:
     QPoint       pointer = {-1, -1}, press;     /* the latter in the contents */
     QRect        band;                          /* likewise */
     bool         modified_click = false, clicking = false;
+    bool         marked = false;                /* the current file, for everybody to see */
     QPersistentModelIndex middle;
     int          drop_row = -1, wheel = 0;
     bool         drop_all = false;

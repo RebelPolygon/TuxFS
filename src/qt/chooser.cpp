@@ -83,7 +83,7 @@ static void ask_qt(QWidget *parent, const Wish &w)
 /* Belongs to the window that asks, and goes with it. */
 class Asked : public QObject {
 public:
-    Asked(QWidget *parent, const Wish &w);
+    Asked(QWidget *parent, const Wish &w, GDBusConnection *bus);    /* takes a reference */
     ~Asked() override;
     static bool possible;
     static QPointer<Asked> open;                /* only one at a time: there is no telling
@@ -91,6 +91,7 @@ public:
 private:
     void send();
     void over(const QStringList &paths);
+    void giveUp();                              /* Qt has to do it */
     static GVariant *options(const Wish &w, const QByteArray &token);
     static void sent(GObject *src, GAsyncResult *res, gpointer data);
     static void answered(GDBusConnection *, const char *, const char *, const char *,
@@ -98,20 +99,20 @@ private:
     const Wish       wish;
     GDBusConnection *bus;
     QByteArray       request;                   /* its path on the bus */
+    QElapsedTimer    began;
     guint            watch = 0;
 };
 
 bool Asked::possible = true;
 QPointer<Asked> Asked::open;
 
-Asked::Asked(QWidget *parent, const Wish &w)
-    : QObject(parent), wish(w), bus(g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr))
+Asked::Asked(QWidget *parent, const Wish &w, GDBusConnection *b)
+    : QObject(parent), wish(w), bus((GDBusConnection *)g_object_ref(b))
 {
     if (open)
         open->over({});
     open = this;
-    if (bus)
-        send();
+    send();
 }
 
 Asked::~Asked()
@@ -167,17 +168,29 @@ GVariant *Asked::options(const Wish &w, const QByteArray &token)
     return g_variant_builder_end(&o);
 }
 
-void Asked::send()
+QByteArray portal_request(GDBusConnection *bus, QByteArray *token)
 {
     static int count;
-    const QByteArray token = "tuxfs" + QByteArray::number(++count);
-    const QByteArray me = QByteArray(g_dbus_connection_get_unique_name(bus) + 1)
-                              .replace('.', '_');
+    *token = "tuxfs" + QByteArray::number(++count);
+    return "/org/freedesktop/portal/desktop/request/" +
+           QByteArray(g_dbus_connection_get_unique_name(bus) + 1).replace('.', '_') + "/" +
+           *token;
+}
+
+bool portal_failed(guint response, const QElapsedTimer &since)
+{
+    return response && since.elapsed() < 600;
+}
+
+void Asked::send()
+{
+    QByteArray token;
+    began.start();
     const auto *parent = static_cast<const QWidget *>(QObject::parent());
     /* On Wayland there is no such name for a window. */
     const QByteArray window = QGuiApplication::platformName() == "xcb"
                                   ? "x11:" + QByteArray::number(parent->winId(), 16) : "";
-    request = "/org/freedesktop/portal/desktop/request/" + me + "/" + token;
+    request = portal_request(bus, &token);
     watch = g_dbus_connection_signal_subscribe(bus, PORTAL, REQUEST, "Response", request,
                                                nullptr, G_DBUS_SIGNAL_FLAGS_NONE, answered, this,
                                                nullptr);
@@ -189,18 +202,22 @@ void Asked::send()
                            new QPointer<Asked>(this));
 }
 
+void Asked::giveUp()
+{
+    auto *parent = static_cast<QWidget *>(QObject::parent());
+    const Wish w = wish;
+    possible = false;
+    delete this;
+    ask_qt(parent, w);
+}
+
 void Asked::sent(GObject *src, GAsyncResult *res, gpointer data)
 {
     const std::unique_ptr<QPointer<Asked>> a((QPointer<Asked> *)data);
     g_autoptr(GVariant) reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(src), res,
                                                               nullptr);
-    if (reply || !*a)
-        return;
-    auto *parent = static_cast<QWidget *>((*a)->QObject::parent());
-    const Wish w = (*a)->wish;
-    possible = false;
-    delete a->data();
-    ask_qt(parent, w);
+    if (!reply && *a)
+        (*a)->giveUp();
 }
 
 void Asked::answered(GDBusConnection *, const char *, const char *, const char *, const char *,
@@ -221,7 +238,10 @@ void Asked::answered(GDBusConnection *, const char *, const char *, const char *
             paths += QFile::decodeName(path);
     }
     g_dbus_connection_signal_unsubscribe(a->bus, std::exchange(a->watch, 0));
-    a->over(paths);
+    if (portal_failed(response, a->began))
+        a->giveUp();
+    else
+        a->over(paths);
 }
 
 /* ---------------------------------------------------------------------------------------- */
@@ -259,10 +279,13 @@ void choose_files(QFileDialog::FileMode mode, const QString &title, const QStrin
     QWidget *parent = QApplication::activeWindow();
     if (!parent)
         parent = parent_window();
-    if (with_qt() || !Asked::possible || !parent)
-        ask_qt(parent, w);
+    g_autoptr(GDBusConnection) bus = with_qt() || !Asked::possible || !parent
+                                         ? nullptr
+                                         : g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
+    if (bus)
+        new Asked(parent, w, bus);
     else
-        new Asked(parent, w);
+        ask_qt(parent, w);
 }
 
 bool choosing()

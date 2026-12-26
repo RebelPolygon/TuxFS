@@ -24,9 +24,13 @@ def mount(files):
     return p
 
 
-def use():
-    p.stdin.write("use\n"); p.stdin.flush()
+def ask(*a):
+    p.stdin.write(" ".join(a) + "\n"); p.stdin.flush()
     return p.stdout.readline().strip()
+
+
+def use():
+    return ask("use")
 
 
 def check(what, got, want):
@@ -66,6 +70,8 @@ check("  looking", [attempt(os.stat, m + n) for n in ("secret.txt", "Deep")], [g
 check("  deleting", [attempt(os.unlink, m + "secret.txt"), attempt(os.rmdir, m + "Deep")], [gone] * 2)
 print("    a new file with the name of one that is hidden:", attempt(write, "secret.txt", b"lost"),
       "- renamed to it:", attempt(os.rename, m + "film.srt", m + "secret.txt"), "- a folder:", attempt(os.mkdir, m + "Deep"))
+check("where they come from is told of these, not of the folder with all else", [ask("inner", n) for n in ("/film.mp4", "/secret.txt", "/")],
+      ["/Trip/film.mp4", "nothing", "nothing"])
 write("film.srt.new", b"other words"); os.rename(m + "film.srt.new", m + "film.srt")
 check("saving as editors do it: a new file takes the place of the old one", (sorted(os.listdir(m)), read("film.srt")), (["film.mp4", "film.srt"], b"other words"))
 write("notes.txt", b"new")
@@ -90,5 +96,18 @@ while use() != "done" and time.time() < end:
     time.sleep(0.05)
 check("the only program that had it open has ended", use(), "done")
 p.terminate(); p.wait()
+
+# killed together with what cleans up after it, as when the whole session is
+env = os.environ | {"HOME": work, "XDG_RUNTIME_DIR": work + "/run"}
+env.pop("XDG_CONFIG_HOME", None)
+os.makedirs(work + "/run"); os.makedirs(work + "/Vaults")
+p = subprocess.Popen([tool, "mount", folder, work + "/Vaults/A", *state], stdout=subprocess.PIPE, text=True)
+p.stdout.readline()
+for pid in subprocess.run(["pgrep", "-P", str(p.pid)], stdout=subprocess.PIPE, text=True).stdout.split() + [str(p.pid)]:
+    os.kill(int(pid), 9)
+p.wait()
+twin = subprocess.run([os.path.dirname(os.path.abspath(tool)) + "/twintool", "One"], input="place A\n", stdout=subprocess.PIPE, text=True, env=env)
+check("a dead folder is no reason to take another one", twin.stdout.splitlines()[1:2], [work + "/Vaults/A"])
+subprocess.run(["fusermount3", "-uz", work + "/Vaults/A"])
 subprocess.run(["rm", "-r", work])
 sys.exit(bad)

@@ -53,18 +53,23 @@ char *app_command(void)
 
 /* ---- one in memory ---------------------------------------------------------------------- */
 
+static char *window_id;
+static bool taken_out;              /* the one in the menu, which GLib may not know yet */
+
 const char *app_window_id(const void *png, gsize len)
 {
-    static char *id;
+    static GBytes *image;
     const char *desktop = g_getenv("XDG_CURRENT_DESKTOP");
     g_autofree char *file = g_strconcat(app_icon(), ".desktop", NULL);
     g_autofree char *entry = NULL, *icon = NULL, *picture = NULL;
-    if (id)
-        return id;
-    id = g_strdup(app_icon());
-    g_autoptr(GDesktopAppInfo) known = g_desktop_app_info_new(file);
+    if (!image)
+        image = g_bytes_new(png, len);
+    if (window_id)
+        return window_id;
+    window_id = g_strdup(app_icon());
+    g_autoptr(GDesktopAppInfo) known = taken_out ? NULL : g_desktop_app_info_new(file);
     if (known || !desktop || !strstr(desktop, "KDE") || !g_getenv("XDG_RUNTIME_DIR"))
-        return id;
+        return window_id;
     entry = run_path(file);
     picture = g_strconcat(app_icon(), ".png", NULL);
     icon = run_path(picture);
@@ -73,12 +78,13 @@ const char *app_window_id(const void *png, gsize len)
     g_key_file_set_string(kf, GROUP, "Name", "TuxFS");
     g_key_file_set_string(kf, GROUP, "Icon", icon);
     g_key_file_set_boolean(kf, GROUP, "NoDisplay", TRUE);
-    if (g_file_set_contents(icon, png, (gssize)len, NULL) &&
+    if (g_file_set_contents(icon, g_bytes_get_data(image, NULL),
+                            (gssize)g_bytes_get_size(image), NULL) &&
         g_key_file_save_to_file(kf, entry, NULL)) {
-        g_free(id);
-        id = g_strndup(entry, strlen(entry) - strlen(".desktop"));
+        g_free(window_id);
+        window_id = g_strndup(entry, strlen(entry) - strlen(".desktop"));
     }
-    return id;
+    return window_id;
 }
 
 /* ---- one in the applications menu ----------------------------------------------------------- */
@@ -190,7 +196,9 @@ bool launcher_set(bool on, GError **error)
                 return false;
             }
         }
+        g_clear_pointer(&window_id, g_free);        /* it needs another one now */
     }
+    taken_out = !on;
     update_lists();
     return true;
 }

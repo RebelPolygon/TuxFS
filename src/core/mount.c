@@ -1341,6 +1341,11 @@ char *mount_inner(const Mount *m, const char *path)
     if (!vault_path_within(path, m->folder))
         return NULL;
     const char *rest = path + strlen(m->folder);
+    if (m->only) {                  /* the folder itself has more in it than one can see */
+        g_auto(GStrv) parts = g_strsplit(*rest ? rest + 1 : "", "/", 2);
+        if (!parts[0] || !can_see((Mount *)m, FUSE_ROOT_ID, parts[0]))
+            return NULL;
+    }
     return *rest ? g_strconcat(m->top, rest, NULL) : g_strdup(*m->top ? m->top : "/");
 }
 
@@ -1414,7 +1419,10 @@ bool mount_free(Mount *m, bool force, GError **error)
 
 bool mount_in_way(const char *folder)
 {
-    return is_mounted(folder);
+    struct stat st;
+    /* What a crash has left behind is cleaned up when the folder is used, see
+     * prepare_folder(). */
+    return is_mounted(folder) && !(stat(folder, &st) && errno == ENOTCONN);
 }
 
 char **mount_users(const Mount *m)

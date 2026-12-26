@@ -116,13 +116,38 @@ static void choose_program(const QByteArray &path)
     d->open();
 }
 
-static void portal_asked(GObject *src, GAsyncResult *res, gpointer data)
+/* A file for which the desktop lets the user choose a program. */
+struct Offer {
+    QByteArray    path;
+    guint         watch;            /* for its answer; goes along with this */
+    QElapsedTimer began;
+};
+
+static void offer_failed(GDBusConnection *bus, const Offer *o)
 {
-    g_autofree char *path = (char *)data;
-    g_autoptr(GVariant) r = g_dbus_connection_call_with_unix_fd_list_finish(
-        G_DBUS_CONNECTION(src), nullptr, res, nullptr);
+    const QByteArray path = o->path;
+    g_dbus_connection_signal_unsubscribe(bus, o->watch);
+    choose_program(path);
+}
+
+static void portal_asked(GObject *src, GAsyncResult *res, gpointer offer)
+{
+    GDBusConnection *bus = G_DBUS_CONNECTION(src);
+    g_autoptr(GVariant) r =
+        g_dbus_connection_call_with_unix_fd_list_finish(bus, nullptr, res, nullptr);
     if (!r)
-        choose_program(path);
+        offer_failed(bus, (Offer *)offer);
+}
+
+static void portal_answered(GDBusConnection *bus, const char *, const char *, const char *,
+                            const char *, GVariant *args, gpointer offer)
+{
+    guint32 response = 0;
+    g_variant_get_child(args, 0, "u", &response);
+    if (portal_failed(response, ((Offer *)offer)->began))
+        offer_failed(bus, (Offer *)offer);
+    else
+        g_dbus_connection_signal_unsubscribe(bus, ((Offer *)offer)->watch);
 }
 
 static void open_chosen(const QByteArray &path, bool writable)
@@ -142,10 +167,18 @@ static void open_chosen(const QByteArray &path, bool writable)
     g_variant_builder_init(&options, G_VARIANT_TYPE_VARDICT);
     g_variant_builder_add(&options, "{sv}", "ask", g_variant_new_boolean(TRUE));
     g_variant_builder_add(&options, "{sv}", "writable", g_variant_new_boolean(writable));
+    QByteArray token;
+    const QByteArray request = portal_request(bus, &token);
+    g_variant_builder_add(&options, "{sv}", "handle_token", g_variant_new_string(token));
+    auto *offer = new Offer{path, 0, {}};
+    offer->began.start();
+    offer->watch = g_dbus_connection_signal_subscribe(
+        bus, PORTAL, "org.freedesktop.portal.Request", "Response", request, nullptr,
+        G_DBUS_SIGNAL_FLAGS_NONE, portal_answered, offer, [](gpointer o) { delete (Offer *)o; });
     g_dbus_connection_call_with_unix_fd_list(
         bus, PORTAL, "/org/freedesktop/portal/desktop", "org.freedesktop.portal.OpenURI",
         "OpenFile", g_variant_new("(sha{sv})", "", 0, &options), G_VARIANT_TYPE("(o)"),
-        G_DBUS_CALL_FLAGS_NONE, 10000, fds, nullptr, portal_asked, g_strdup(path.constData()));
+        G_DBUS_CALL_FLAGS_NONE, 10000, fds, nullptr, portal_asked, offer);
 }
 
 static void shown(GObject *src, GAsyncResult *res, gpointer data)

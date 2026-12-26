@@ -751,7 +751,7 @@ static int do_op(Vault *v, Vault *other, char **a)
 static Mount *mounted;
 
 /* Changes behind the back of the mounted folder, as TuxFS's own window makes them. And "use":
- * whether programs have used what is in it. */
+ * whether programs have used what is in it, "inner": what a path leads to. */
 static gpointer mount_commands(gpointer v)
 {
     static const char *const uses[] = {"unused", "in use", "done"};
@@ -764,6 +764,13 @@ static gpointer mount_commands(gpointer v)
         guint n = g_strv_length(a);
         if (n == 1 && !strcmp(a[0], "use")) {
             puts(uses[mount_use(mounted)]);
+            fflush(stdout);
+            continue;
+        }
+        if (n == 2 && !strcmp(a[0], "inner")) {
+            g_autofree char *full = g_strconcat(mount_folder(mounted), a[1], NULL);
+            g_autofree char *inner = mount_inner(mounted, full);
+            puts(inner ? inner : "nothing");
             fflush(stdout);
             continue;
         }

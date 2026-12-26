@@ -534,7 +534,7 @@ void PdfPage::askPassword(const char *problem)
     auto *d = new Dialog("This PDF has a password of its own", QString::fromUtf8(problem),
                          {"Cancel", "Open"}, [this, field](int response) {
                              if (response != 1) {
-                                 giveUp();
+                                 failed();
                                  return;
                              }
                              spinner->show();
@@ -554,7 +554,7 @@ void PdfPage::opened(const char *problem, bool wants_password)
         askPassword(problem);
     } else if (problem) {
         ask(this, "This PDF cannot be shown", QString::fromUtf8(problem), {"OK"}, Dialog::Plain,
-            [this](int) { giveUp(); });
+            [this](int) { failed(); });
     } else {
         view->opened();
         count->setText(QStringLiteral("of %1").arg(view->pages));

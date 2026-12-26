@@ -285,7 +285,7 @@ void FileView::measure()
     grid = settings.grid;
     icon = (grid ? icon_sizes : list_sizes)[settings.qt_zoom];
     if (grid) {
-        const int wanted = qMax(icon + 8 * PAD, 19 * fm.averageCharWidth());
+        const int wanted = qMax(icon + 8 * PAD, 17 * fm.averageCharWidth());
         columns = qMax(1, width / wanted);
         size = QSize(width / columns, icon + 2 * fm.height() + 6 * PAD +
                                           (settings.details ? small.height() : 0));
@@ -743,7 +743,10 @@ void FileView::drawFile(QPainter *p, int row)
     else
         drawInRow(p, f, r, look);
     p->restore();
-    if (index == currentIndex() && hasFocus() && by_keyboard()) {
+    const bool ring = index == currentIndex() && hasFocus() && by_keyboard();
+    if (index == currentIndex())
+        marked = chosen || ring;
+    if (ring) {
         QStyleOptionFocusRect focus;
         focus.initFrom(this);
         focus.rect = around;
@@ -855,10 +858,19 @@ void FileView::wheelEvent(QWheelEvent *e)
 /* Qt would copy the name to the clipboard, and would not take it back. */
 void FileView::keyPressEvent(QKeyEvent *e)
 {
-    if (e == QKeySequence::Copy)
+    const int key = e->key();
+    const bool from_there = key == Qt::Key_Up || key == Qt::Key_Down || key == Qt::Key_Left ||
+                            key == Qt::Key_Right || key == Qt::Key_Return ||
+                            key == Qt::Key_Enter || key == Qt::Key_Space;
+    if (e == QKeySequence::Copy) {
         e->ignore();
-    else
+    } else if (from_there && !marked && !selectedCount() && model->rowCount() &&
+               !(e->modifiers() & ~Qt::KeypadModifier)) {
+        /* Nobody can see yet where it would start from, so that is shown first. */
+        setCurrentIndex(model->index(qMax(0, currentIndex().row())));
+    } else {
         QAbstractItemView::keyPressEvent(e);
+    }
 }
 
 void FileView::contextMenuEvent(QContextMenuEvent *e)

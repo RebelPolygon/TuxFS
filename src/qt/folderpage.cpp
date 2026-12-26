@@ -45,7 +45,7 @@ FolderPage::FolderPage(TfVault *v, const char *dir, const char *select)
                 ((FolderPage *)p)->open(f, FILE_TEXT);
         },
         [](gpointer p) {
-            if (((FolderPage *)p)->entered)
+            if (((FolderPage *)p)->entered && ((FolderPage *)p)->isVisible())
                 ((FolderPage *)p)->toMatches(true);
         },
         [](gpointer p) {
@@ -493,6 +493,7 @@ void FolderPage::open(TfFile *f, FileKind as, bool in_new_tab)
 {
     const char *why;
     const FileKind found = tf_file_open_as(f, vault, as, &why);
+    entered = false;
     if (found == FILE_FOLDER && in_new_tab) {
         win->openTab(tv, f->path, true);
     } else if (found == FILE_FOLDER) {
@@ -502,7 +503,7 @@ void FolderPage::open(TfFile *f, FileKind as, bool in_new_tab)
         if (target)
             open(target, target->kind, in_new_tab);
     } else if (found == FILE_OTHER || found == FILE_ARCHIVE) {
-        openElsewhere(f, why);
+        openElsewhere(f, why, in_new_tab);
     } else if (Page *there = win->viewerOf(tv, f->path, found); found == FILE_TEXT && there) {
         win->bring(there);          /* two of them would undo each other's changes */
     } else {
@@ -518,15 +519,15 @@ void FolderPage::open(TfFile *f, FileKind as, bool in_new_tab)
 }
 
 /* There is no viewer, or none that would work here. */
-void FolderPage::openElsewhere(TfFile *f, const char *why)
+void FolderPage::openElsewhere(TfFile *f, const char *why, bool in_new_tab)
 {
     QStringList labels = {"Cancel", "Show as text"};
     if (settings.allow_open_with)
         labels << "Other program…";
     ask(this, QStringLiteral("“%1” cannot be shown here").arg(f->shown), QString::fromUtf8(why),
-        labels, Dialog::Plain, [this, file = Ref<TfFile>(f)](int response) {
+        labels, Dialog::Plain, [this, file = Ref<TfFile>(f), in_new_tab](int response) {
             if (response == 1)
-                open(file, FILE_TEXT);
+                open(file, FILE_TEXT, in_new_tab);
             else if (response == 2)
                 vault_open_file(tv, file->path);
         });

@@ -347,11 +347,14 @@ bool VaultList::move(int from, int gap)
 /* The folder of an open vault that files go to when they are dropped on its name. */
 static QByteArray folder_for(TfVault *tv)
 {
-    const FolderPage *last = nullptr;
+    const Page *last = nullptr;
     for (const Page *p : win->pages(tv))
-        if (auto *f = dynamic_cast<const FolderPage *>(p); f && (!last || f->used > last->used))
-            last = f;
-    return last ? last->path : QByteArray("/");
+        if (p->vault && (!last || p->used > last->used))
+            last = p;
+    if (!last || last->kind == Page::Files)
+        return last ? last->path : QByteArray("/");
+    g_autofree char *dir = vault_path_parent(last->path);       /* a file is shown */
+    return dir;
 }
 
 void VaultList::dragEnterEvent(QDragEnterEvent *e)

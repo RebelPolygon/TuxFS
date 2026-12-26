@@ -118,8 +118,27 @@ static gboolean handover_look(gpointer data)
     }
     if (g_get_monotonic_time() < h->until)
         return G_SOURCE_CONTINUE;
+    g_autofree char *title = g_strdup_printf("“%s” is still in use in the other window",
+                                             h->tv->name);
     handover_end(h, false);
+    tell(title, "Maybe there is a question to be answered. Then unlock the vault here again.");
     return G_SOURCE_REMOVE;
+}
+
+/* The other one may be done with it by now. */
+static bool is_free(TfVault *tv)
+{
+    const bool yes = vault_claim(tv, NULL);
+    if (yes)
+        vault_release(tv);
+    return yes;
+}
+
+static void tell_elsewhere(void)
+{
+    tell("The other TuxFS does not answer",
+         "It may belong to another session of yours. Lock the vault there, then unlock it "
+         "here again.");
 }
 
 static void handover_asked(GObject *src, GAsyncResult *res, gpointer data)
@@ -131,10 +150,10 @@ static void handover_asked(GObject *src, GAsyncResult *res, gpointer data)
         return;
     }
     if (!h->over) {
-        handover_end(h, false);
-        tell("The other TuxFS does not answer",
-             "It may belong to another session of yours. Lock the vault there, then unlock it "
-             "here again.");
+        const bool ours = is_free(h->tv);
+        handover_end(h, ours);
+        if (!ours)
+            tell_elsewhere();
     }
     handover_free(h);
 }
@@ -146,6 +165,14 @@ static void handover_answered(int response, unsigned checked, gpointer data)
     GDBusConnection *bus = g_application_get_dbus_connection(g_application_get_default());
     if (response != 1 || tv->busy || tv->vault)
         return;
+    if (is_free(tv)) {
+        front_retry(tv, 0);
+        return;
+    }
+    if (!name || !bus) {
+        tell_elsewhere();
+        return;
+    }
     Handover *h = g_new0(Handover, 1);
     h->tv = g_object_ref(tv);
     h->until = g_get_monotonic_time() + WAIT_SECONDS * G_USEC_PER_SEC;
@@ -154,10 +181,6 @@ static void handover_answered(int response, unsigned checked, gpointer data)
     tv->step = "Waiting for the other window";
     tv->step_done = tv->step_total = 0;
     tf_vault_changed(tv);
-    if (!name || !bus) {
-        h->timer = g_timeout_add(100, handover_look, h);
-        return;
-    }
     g_autofree char *dotless = g_strdelimit(g_strdup(name), ".", '/');
     g_autofree char *object = g_strconcat("/", dotless, NULL);
     GVariantBuilder args, extra;
@@ -172,9 +195,9 @@ static void handover_answered(int response, unsigned checked, gpointer data)
 void vault_offer_handover(TfVault *tv)
 {
     g_autofree char *title =
-        g_strdup_printf("“%s” is open in the other TuxFS window", tv->name);
+        g_strdup_printf("“%s” is in use in the other TuxFS window", tv->name);
     Question q = {.title = title,
-                  .body = "Only one of them can have it open, so that no changes get lost.",
+                  .body = "Only one of them can work with it, so that no changes get lost.",
                   .labels = {"Cancel", "Lock it there, open it here"}};
     front_ask(&q, handover_answered, g_object_ref(tv));
 }
@@ -185,6 +208,11 @@ void vault_hand_over(GVariant *path)
     const char *p = g_variant_is_of_type(path, G_VARIANT_TYPE_BYTESTRING)
                         ? g_variant_get_bytestring(path) : "";
     TfVault *tv = *p ? vaults_find_path(p) : NULL;
-    if (tv && tv->vault)
+    if (!tv)
+        return;
+    tv->wanted = g_get_monotonic_time() + WAIT_SECONDS * G_USEC_PER_SEC;
+    if (tv->vault)
         leave(&tv, 1, LEAVE_STAY);
+    else
+        activity_yield(tv);         /* it may be updating the repair data */
 }

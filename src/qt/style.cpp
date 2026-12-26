@@ -193,13 +193,10 @@ static bool one_click()
 {
     static int known = -1;
     if (known < 0) {
+        /* Not with a GKeyFile, which does not get along with some names of groups there. */
         g_autofree char *path = g_build_filename(g_get_user_config_dir(), "kdeglobals", nullptr);
-        g_autoptr(GKeyFile) kf = g_key_file_new();
-        g_autoptr(GError) e = nullptr;
-        g_key_file_load_from_file(kf, path, G_KEY_FILE_NONE, nullptr);
-        known = g_key_file_get_boolean(kf, "KDE", "SingleClick", &e);
-        if (e)
-            known = qgetenv("KDE_SESSION_VERSION") == "5";
+        const QSettings kde(QFile::decodeName(path), QSettings::IniFormat);
+        known = kde.value("KDE/SingleClick", qgetenv("KDE_SESSION_VERSION") == "5").toBool();
     }
     return known;
 }

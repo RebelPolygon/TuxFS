@@ -181,7 +181,7 @@ void TextPage::shown(const char *text, const char *problem)
     spinner->hide();
     if (problem) {
         ask(this, "The file cannot be shown", QString::fromUtf8(problem), {"OK"}, Dialog::Plain,
-            [this](int) { giveUp(); });
+            [this](int) { failed(); });
         return;
     }
     editor->load(text);

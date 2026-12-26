@@ -44,8 +44,8 @@ with C++ for the Qt window, that needs nothing but the toolkit of your desktop a
   </tr>
 </table>
 
-Both do the same and use the same vaults and settings. TuxFS Qt works like Dolphin, with tabs and a location bar, and
-takes the colours and icons of your desktop.
+Both do the same, share their vaults and settings, and can be open side by side. TuxFS Qt works like Dolphin, with tabs
+and a location bar, and takes the colours and icons of your desktop.
 
 ## Download
 
@@ -71,7 +71,8 @@ have only been tried in an emulator so far.
   editor.
 - **Smaller photos:** JPEG files can be packed as JPEG XL inside of the vault, about 20 % smaller without any loss, and
   back again byte for byte.
-- **Mounting** as a normal folder, for every other program.
+- **For other programs:** open a single file with one of them, which then sees nothing else of the vault. Or mount all
+  of it as a normal folder.
 - **Locks by itself** when the screen is locked, before the computer sleeps, or after some time without use, and takes
   care of what was not saved.
 - **Repair data**, if you want it: for about 10 % more space, damaged files can be brought back.

@@ -120,7 +120,10 @@ struct _TfVault {
     Vault    *vault;                /* NULL while locked */
     Mount    *mount;                /* of the whole vault */
     GPtrArray *opened;              /* see opened.c */
+    guint     opening;              /* what opened.c does with it at the moment */
     bool      busy;                 /* being unlocked, locked or mounted */
+    bool      closing;              /* being locked: nothing may be opened any more */
+    gint64    wanted;               /* another TuxFS waits for it, until then (monotonic) */
     bool      told;                 /* the user knows why it could not be locked */
     guint     claims;               /* see vault_claim() */
     int       claim;
@@ -135,6 +138,7 @@ struct _TfVault {
 GListModel *vaults(void);           /* of TfVault */
 void        vaults_load(void);
 void        vaults_save(void);
+void        vaults_save_now(void);  /* if that did not work the last time */
 void        vaults_watch(void);     /* for what another TuxFS changes in the list */
 /* Where vaults have their encrypted files, and with mounted, only those of open vaults
  * and the folders they are mounted on. NULL-terminated. */
@@ -181,8 +185,6 @@ void vaults_recover(void);
  * working copy. */
 char *tf_vault_dir(TfVault *tv);
 
-/* Of a folder of the computer, or a vault file. */
-VaultType vault_type_at(const char *path);
 /* Adds the vault at this path and shows it. If there is none, that is said. */
 void vaults_add_path(const char *path);
 /* All vaults among these GFiles. Whether there were any. */
@@ -253,6 +255,7 @@ void       opened_each(TfVault *tv, void (*func)(Mount *m, gpointer data), gpoin
 /* For locking: takes them all away from the vault, ends them in a thread, and gives back what
  * could not be ended. now: see traces_remove() */
 GPtrArray *opened_take(TfVault *tv);
+void       opened_finish(TfVault *tv);      /* before the program ends */
 bool       opened_end(GPtrArray *all, bool force, GError **error);
 void       opened_return(TfVault *tv, GPtrArray *all, bool now);
 
@@ -395,6 +398,7 @@ bool background_is_on(void);
  * belong to a folder which was mounted from then on (seconds since 1970; with 0,
  * nothing happens). now: before returning, else in the background. */
 void traces_remove(const char *folder, gint64 since, bool now);
+void traces_finish(void);           /* before the program ends */
 /* The same for single files that were deleted, in the background. */
 void traces_forget(char *const *paths);
 
@@ -405,8 +409,8 @@ void traces_forget(char *const *paths);
 /* What starts it, as "Exec" wants it, or NULL if that cannot be relied on: a portable copy
  * may be on a drive that is not always there. */
 char *app_command(void);
-/* The id that windows need to have on Wayland, so that they get the program's icon. png: the
- * file with it */
+/* The id that windows need to have on Wayland, so that they get the program's icon. It can be
+ * another one after launcher_set(). png: the file with it, only needed the first time */
 const char *app_window_id(const void *png, gsize len);
 /* An entry in the applications menu, for an AppImage. */
 bool launcher_possible(void);

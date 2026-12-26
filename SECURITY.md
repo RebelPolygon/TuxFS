@@ -26,11 +26,12 @@ Only the latest release gets fixes.
 
 ## What it cannot protect against
 
-- **Programs that run under your name** while a vault is open. They can read a mounted folder, and the memory of TuxFS
-  unless the system forbids it (`kernel.yama.ptrace_scope`, which most distributions set).
+- **Programs that run under your name** while a vault is open. They can read a mounted folder, a file while it is open
+  in another program, and the memory of TuxFS unless the system forbids it (`kernel.yama.ptrace_scope`, which most
+  distributions set).
 - **Weak passwords.** Both formats use scrypt, which makes guessing slow, but not impossible.
-- **Files opened with other programs.** What those store elsewhere is up to them. TuxFS removes preview pictures and
-  recently used names that belong to its mounted folders.
+- **Files opened with other programs.** They see only that file, but what they store elsewhere is up to them. TuxFS
+  removes preview pictures and recently used names that belong to its mounted folders.
 - **Data that was on the disk before.** Wiping an original overwrites it, but SSDs and some file systems keep old data
   elsewhere.
 - **Repair data** finds and repairs accidents. Against changes on purpose there is the encryption itself.

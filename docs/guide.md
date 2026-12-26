@@ -3,6 +3,7 @@
 - [Which version?](#which-version)
 - [Installing](#installing)
 - [First steps](#first-steps)
+- [Opening a file with another program](#opening-a-file-with-another-program)
 - [Mounting a vault as a folder](#mounting-a-vault-as-a-folder)
 - [Locking, and what happens to open work](#locking-and-what-happens-to-open-work)
 - [Unlocking without a password](#unlocking-without-a-password)
@@ -22,8 +23,8 @@ There are two, which can do the same and share everything but the window:
 - **TuxFS Qt** is made with Qt 6 and looks like the file manager of KDE Plasma, with tabs, a location bar and the
   colours and icons of the desktop. It fits Plasma, LXQt and other desktops with Qt.
 
-Both can be installed at the same time. They have the same list of vaults and the same settings, and only one of them
-runs at a time: starting the other one shows the window that is open already.
+Both can be installed and used at the same time. They have the same list of vaults and the same settings. Each vault is
+open in only one of them: the other one asks whether to lock it there and open it here.
 
 ## Installing
 
@@ -33,26 +34,29 @@ with `tuxfs-qt` or `TuxFS-Qt`.
 **Ubuntu 24.04, Debian 13, Mint 22 and newer**
 
 ```bash
-sudo apt install ./tuxfs_1.1.2-1_amd64.deb
+sudo apt install ./tuxfs_1.2.0-1_amd64.deb
 ```
 
 **Arch and relatives**
 
 ```bash
-sudo pacman -U tuxfs-1.1.2-1-x86_64.pkg.tar.zst
+sudo pacman -U tuxfs-1.2.0-1-x86_64.pkg.tar.zst
 ```
 
 **Any other system, such as Fedora or openSUSE: the AppImage**
 
 ```bash
-chmod +x TuxFS-1.1.2-x86_64.AppImage
+chmod +x TuxFS-1.2.0-x86_64.AppImage
 ```
 
 ```bash
-./TuxFS-1.1.2-x86_64.AppImage
+./TuxFS-1.2.0-x86_64.AppImage
 ```
 
-**From a USB stick:** unpack `tuxfs-1.1.2-x86_64-portable.tar.xz` there and start `tuxfs` in the folder. It keeps its
+With *Settings → Other → Entry in the applications menu*, it is among your other programs afterwards, and opens vault
+files. If you move the AppImage, start it once from its new place.
+
+**From a USB stick:** unpack `tuxfs-1.2.0-x86_64-portable.tar.xz` there and start `tuxfs` in the folder. It keeps its
 settings in that folder, and finds vaults on the same stick again on other computers.
 
 The AppImage and the portable folder bring everything along, down to the C library and the video decoders. Only
@@ -95,13 +99,31 @@ For a gocryptfs vault, TuxFS shows a **recovery key**. It opens the vault if the
 `gocryptfs.conf` is lost. Write it down and keep it away from the computer.
 
 **Add a vault you have** with `Ctrl+O`, or drop its folder on the list. It stays where it is, and the program it was
-made with can go on using it.
+made with can go on using it. If you drop a vault among the files of an open one, TuxFS asks whether to open it or to
+put it in there.
 
-Files get into a vault by dropping them on it, or with `Ctrl+I`. After importing, TuxFS offers to wipe the unencrypted
-originals: it overwrites and deletes exactly what it has imported. On SSDs and on Btrfs, old data may survive elsewhere
-on the disk.
+Files get into a vault by dropping them on it, or with `Ctrl+I`. While something large is on its way, you can see the
+speed and the time that is left below the list of vaults.
+
+The unencrypted originals stay where they are. If you want to get rid of them, switch on *Offer to wipe imported
+originals* in the settings: then TuxFS asks after each import, and overwrites and deletes exactly what it has imported.
+On SSDs and on Btrfs, old data may survive elsewhere on the disk.
 
 All keyboard shortcuts are listed in the program with `F1`.
+
+## Opening a file with another program
+
+*Open with other program…* in the menu of a file lets you choose a program, and gives it this one file. With a film,
+that includes the subtitles that belong to it. The program sees nothing else of the vault.
+
+- No decrypted copy is made. The program reads from a folder like `~/Vaults/NAME (opened)`, and TuxFS decrypts what it
+  reads. So even a large film starts at once, and you can jump to any place in it.
+- What the program saves there is in the vault.
+- About 20 seconds after the program was closed, the file is gone from that folder. You can also end it yourself, with
+  *End now* above the files.
+- It does not matter whether the whole vault is mounted as well, or gets mounted or unmounted meanwhile.
+- Flatpak programs get the file by way of the desktop, so TuxFS cannot tell when they have ended. The file then stays
+  available until the vault is locked or you end it.
 
 ## Mounting a vault as a folder
 
@@ -123,8 +145,8 @@ without use, as the settings say.
 - If a text has unsaved changes, TuxFS asks. When it locks by itself, nobody is there to answer: then your version is
   stored in the vault as `NAME (recovered).txt`, next to the original.
 - If files are being copied, automatic locking waits until that is done.
-- If another program still uses the mounted folder, the vault stays open, and a notification names that program. It is
-  locked as soon as that is possible.
+- If another program still uses the mounted folder or a file you opened with it, the vault stays open, and a
+  notification names that program. It is locked as soon as that is possible.
 - If changes cannot be written, because the disk is full for example, the vault stays open so that nothing gets lost.
 
 ## Unlocking without a password
@@ -174,7 +196,8 @@ another computer at the same time, both versions are kept.
 | PDF files | continuous pages, finding and copying text, files with a password |
 | Texts | an editor that keeps the encoding and the line ends of a file. Up to 16 MB |
 
-All of this happens in memory. For everything else there is *Open with other program…*, which mounts the vault.
+All of this happens in memory. For everything else there is
+[*Open with other program…*](#opening-a-file-with-another-program).
 
 Films and pictures never get TuxFS to contact anybody: a file that is only a list of addresses on the network is not
 followed.
@@ -214,7 +237,7 @@ Not every program can show JPEG XL yet, which matters if you mount the vault or 
 |---|---|
 | `~/.config/tuxfs` | settings and the list of vaults, neither passwords nor keys |
 | `~/.local/share/tuxfs` | what is remembered to notice old files in CryFS vaults, and working copies of vault files |
-| `~/Vaults` | where vaults are mounted |
+| `~/Vaults` | where vaults are mounted, and files opened with other programs. Another place can be chosen in the settings |
 
 ## If something does not work
 
@@ -222,7 +245,7 @@ Not every program can show JPEG XL yet, which matters if you mount the vault or 
   Start it with `TUXFS_SAFE=1` in front:
 
   ```bash
-  TUXFS_SAFE=1 ./TuxFS-1.1.2-x86_64.AppImage
+  TUXFS_SAFE=1 ./TuxFS-1.2.0-x86_64.AppImage
   ```
 
 - **Films do not play:** the settings list at the end which parts are missing and what their packages are called.
@@ -244,7 +267,7 @@ Please report what is wrong with TuxFS itself, see [CONTRIBUTING.md](../CONTRIBU
 | closing volumes in the background | locking with the screen, before sleep, or when unused |
 | exposing volumes to other apps | mounting with FUSE |
 | opening and sharing files with other apps | *Open with other program…* |
-| importing and wiping the originals | the same |
+| importing and wiping the originals | the same; the question about the originals has to be switched on in the settings |
 | the built-in camera | left out: a desktop has little use for it |
 | hidden volumes, in the app's private storage | left out: Linux has no storage that is private to one app |
 | translations | not yet, the app is in English |

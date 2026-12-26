@@ -222,20 +222,34 @@ static void act_forget_key(TfVault *tv)
     toast("The saved key was removed from the keyring");
 }
 
+/* Whether nobody works with it, and nothing would be lost. Else that is said. */
+static bool can_remove(TfVault *tv)
+{
+    if (!vault_claim(tv, NULL)) {
+        g_autofree char *title = g_strdup_printf("“%s” is in use in the other TuxFS window",
+                                                 tv->name);
+        tell(title, "Lock it there first.");
+        return false;
+    }
+    const bool changes = tv->packed && packed_state(tv->id, tv->type) != PACKED_NOTHING;
+    vault_release(tv);
+    if (changes)
+        tell("This vault has changes that are not in its file yet",
+             "Unlock and lock it once, so that they get there.");
+    return !changes;
+}
+
 static void remove_answered(int response, unsigned checked, gpointer data)
 {
     g_autoptr(TfVault) tv = data;
-    if (response == 1 && !tv->vault && !tv->busy)
+    if (response == 1 && !tv->vault && !tv->busy && can_remove(tv))
         vaults_remove(tv);
 }
 
 static void act_remove(TfVault *tv)
 {
-    if (tv->packed && packed_state(tv->id, tv->type) != PACKED_NOTHING) {
-        tell("This vault has changes that are not in its file yet",
-             "Unlock and lock it once, so that they get there.");
+    if (!can_remove(tv))
         return;
-    }
     g_autofree char *title = g_strdup_printf("Remove “%s” from the list?", tv->name);
     g_autofree char *where = home_relative(tv->path);
     g_autofree char *body = g_strdup_printf(

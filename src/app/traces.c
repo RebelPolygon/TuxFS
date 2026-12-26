@@ -172,9 +172,12 @@ static gboolean traces_again(gpointer data)
     return G_SOURCE_REMOVE;
 }
 
+static guint under_way;             /* first passes */
+
 /* Some previews are only finished after the folder is gone. */
 static void traces_first_done(gpointer data)
 {
+    under_way--;
     g_timeout_add_seconds(LATER, traces_again, data);
 }
 
@@ -188,6 +191,13 @@ void traces_remove(const char *folder, gint64 since, bool now)
         traces_run(t);
         traces_free(t);
     } else {
+        under_way++;
         run_async(traces_run, traces_first_done, t);
     }
+}
+
+void traces_finish(void)
+{
+    while (under_way)
+        g_main_context_iteration(NULL, TRUE);
 }

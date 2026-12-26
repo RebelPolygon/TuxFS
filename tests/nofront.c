@@ -6,14 +6,20 @@
 #include "nofront.h"
 
 int nofront_said;                   /* results that were told, and questions denied */
+int nofront_hidden;                 /* how often the window went away */
+void (*nofront_end)(void);
 
 void front_start(GApplication *app) {}
 void front_show(void) {}
-void front_hide(void) {}
+void front_hide(void) { nofront_hidden++; }
 bool front_has_dialogs(void) { return false; }
 bool front_has_focus(void) { return true; }
 void front_settings_changed(void) {}
-void front_end(void) {}
+void front_end(void)
+{
+    if (nofront_end)
+        nofront_end();
+}
 void front_hold_session(const char *why, bool work) {}
 
 void front_toast(const char *text)

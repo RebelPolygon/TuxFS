@@ -28,11 +28,13 @@ typedef struct {
     LeaveThen  then;
     bool       asking, stays;       /* a dialog is open; something is kept open */
     bool       stop, stopped;       /* when quitting: end all operations */
+    bool       just_locked;         /* one more */
     guint      timer;
 } Leave;
 
 static Leave *current;              /* only one at a time */
 static bool out_of_sight;           /* the window, while the vaults are being locked */
+static bool came_back;              /* it does not go twice */
 static guint sight_timer;
 
 static void leaver_free(gpointer data)
@@ -90,6 +92,7 @@ static void back_in_sight(void)
 static gboolean takes_longer(gpointer data)
 {
     sight_timer = 0;
+    came_back = true;
     back_in_sight();
     return G_SOURCE_REMOVE;
 }
@@ -107,7 +110,7 @@ static bool much_to_write(TfVault *tv)
  * the window comes back, as the computer or a drive had better stay on until it is done. */
 static void vanish(void)
 {
-    if (background_is_on())
+    if (background_is_on() || came_back)
         return;
     for (guint i = 0; !out_of_sight && i < current->all->len; i++) {
         const Leaver *l = current->all->pdata[i];
@@ -246,6 +249,7 @@ static void locked(TfVault *tv, GError *error, gpointer data)
         l->ask = ASK_UNWRITTEN;
     } else {
         l->ready = true;
+        current->just_locked = true;
         if (error) {                /* it is locked, but not all is well */
             current->stays = true;
             back_in_sight();
@@ -298,8 +302,10 @@ static void finish(bool stays)
     if (then == LEAVE_STAY && out_of_sight)
         back_in_sight();
     g_clear_handle_id(&sight_timer, g_source_remove);
+    if (then == LEAVE_STAY)
+        came_back = false;
     if (then == LEAVE_HIDE && background_begin(false))
-        out_of_sight = false;       /* it knows how to bring the window back */
+        out_of_sight = came_back = false;       /* it knows how to bring the window back */
     else if (then == LEAVE_HIDE)
         leave_all(LEAVE_QUIT);      /* the last mounted vault is gone by now */
     else if (then == LEAVE_QUIT)
@@ -342,10 +348,14 @@ static void go_on(void)
     }
     if (!all_ready || current->asking)
         return;
-    if (quitting() && !current->stays && activity_running(NULL))
-        wait_a_moment();            /* for the repair data of what was locked */
-    else
+    /* The repair data of what was locked is brought up to date now, which begins after
+     * locked() was told about it. */
+    if (quitting() && !current->stays && (current->just_locked || activity_running(NULL))) {
+        current->just_locked = false;
+        wait_a_moment();
+    } else {
         finish(false);
+    }
 }
 
 void leave(TfVault *const *tvs, guint n, LeaveThen then)

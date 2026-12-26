@@ -213,6 +213,14 @@ static void ask_nested(TfVault *to, GSList *vaults, const char *dest)
     front_ask(&q, nested_answered, n);
 }
 
+/* A file goes by its name here: looking into all of them could take long, and the window
+ * would stand still. */
+static bool is_vault(const char *path)
+{
+    return g_str_has_suffix(path, PACK_SUFFIX) ? g_file_test(path, G_FILE_TEST_IS_REGULAR)
+                                               : vault_detect(path) != VAULT_UNKNOWN;
+}
+
 /* Vaults that were dropped here were rather meant for the list of vaults. */
 void files_import(TfVault *to, GSList *files, const char *dest)
 {
@@ -220,8 +228,7 @@ void files_import(TfVault *to, GSList *files, const char *dest)
     for (GSList *l = files; l; l = l->next) {
         g_autofree char *path = g_file_get_path(l->data), *inner = NULL;
         /* What lies in an open vault already is there on purpose. */
-        const bool ask = path && !vaults_mounted_at(path, &inner) &&
-                         vault_type_at(path) != VAULT_UNKNOWN;
+        const bool ask = path && is_vault(path) && !vaults_mounted_at(path, &inner);
         GSList **where = ask ? &vaults : &others;
         *where = g_slist_prepend(*where, ask ? g_object_ref(l->data) : l->data);
     }

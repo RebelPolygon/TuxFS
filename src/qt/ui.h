@@ -291,6 +291,12 @@ void choose_files(QFileDialog::FileMode mode, const QString &title, const QStrin
                   const QStringList &filters, PathsFunc func, const QString &save_as = {});
 bool choosing();                    /* with a dialog that is not one of ours */
 void chooser_prepare();             /* when the program starts */
+/* The path on the bus where the answer to a request will come from, and what to send as
+ * "handle_token" with it. */
+QByteArray portal_request(GDBusConnection *bus, QByteArray *token);
+/* Whether its dialog did not even open. Portals answer the same as for "Cancel" then, but
+ * sooner than anybody could have done that. response: 0 is "yes" */
+bool portal_failed(guint response, const QElapsedTimer &since);
 
 /* ======================================================================== */
 /* transfer.cpp - the clipboard, and dragging                                */
@@ -368,6 +374,7 @@ public:
     void run(Command what) override;
     void close() override;
     void goTo(const QByteArray &dir, const QByteArray &select = {}) override;
+    void settingsChanged() override;
     void back();                    /* to the files. May ask first. */
     QPointer<FolderPage> under;     /* the page with the folder, or NULL; belongs to this */
 protected:
@@ -375,6 +382,7 @@ protected:
     virtual void settle(Func then) { then(); }
     /* Back without a question, as there is nothing to be seen any more. */
     void giveUp();
+    void failed();                  /* the file cannot be shown */
     /* Something for the bar. Its keys only count while the keyboard is in this page. */
     QAction *act(const char *icon, const QString &text, const char *keys, Func func);
     Bar *bar;
@@ -462,7 +470,7 @@ private:
     void pasteInto(const char *dest);
     void askName(MakeKind kind, TfFile *f);
     void askFiles(bool folders);
-    void openElsewhere(TfFile *f, const char *why);
+    void openElsewhere(TfFile *f, const char *why, bool in_new_tab);
     void searchStart();
     void searchForget();
     void searchClose();

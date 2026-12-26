@@ -77,9 +77,21 @@ void Viewer::back()
     settle([this] { giveUp(); });
 }
 
+/* There is nothing to show. In a tab of its own, that is not worth a second look at the
+ * folder. */
+void Viewer::failed()
+{
+    if (under || win->pages(nullptr).size() == 1)
+        giveUp();
+    else if (tv->vault == vault)
+        win->remove(this);
+}
+
 /* The folder comes back as it was, also if it shows the results of a search. */
 void Viewer::giveUp()
 {
+    if (tv->vault != vault)         /* it was locked: MainWindow::follow() is at it */
+        return;
     g_autofree char *dir = vault_path_parent(path);
     const QByteArray last = path;
     FolderPage *files = std::exchange(under, nullptr);
@@ -95,6 +107,8 @@ void Viewer::giveUp()
 void Viewer::goTo(const QByteArray &dir, const QByteArray &select)
 {
     settle([this, dir, select] {
+        if (tv->vault != vault)
+            return;
         FolderPage *files = std::exchange(under, nullptr);
         const bool same = files;
         QByteArray child = select;
@@ -118,11 +132,20 @@ void Viewer::goTo(const QByteArray &dir, const QByteArray &select)
 void Viewer::close()
 {
     settle([this] {
-        if (win->pages(nullptr).size() == 1)
+        if (win->pages(nullptr).size() == 1) {
             giveUp();
-        else
+        } else {
+            win->endFullScreen();
             win->remove(this);
+        }
     });
+}
+
+/* The folder below it is not among the tabs meanwhile. */
+void Viewer::settingsChanged()
+{
+    if (under)
+        under->settingsChanged();
 }
 
 QAction *Viewer::act(const char *sign, const QString &text, const char *keys, Func func)

@@ -269,6 +269,8 @@ static GKeyFile *in_order(GKeyFile *kf, char *const *first, char *const *second)
     return to;
 }
 
+static bool list_unsaved, order_unsaved;
+
 static void list_sync(bool write)
 {
     const int lock = config_lock();
@@ -285,21 +287,25 @@ static void list_sync(bool write)
     }
     list_merge(file, ours, theirs);
     char **here = ids_here();
+    order_unsaved = order_unsaved || reordered(known_order, here);
     if (write) {
-        const bool moved = reordered(known_order, here);
         g_autofree char *path = config_path("vaults.ini");
-        GKeyFile *result = in_order(ours, moved ? here : theirs, here);
-        if (!g_key_file_save_to_file(result, path, &e))
-            toast("The list of vaults could not be saved: %s", e->message);
-        g_key_file_unref(known);
-        known = result;
-    } else {
-        g_key_file_unref(known);
-        known = g_key_file_ref(file);
+        g_autoptr(GKeyFile) result = in_order(ours, order_unsaved ? here : theirs, here);
+        list_unsaved = !g_key_file_save_to_file(result, path, &e);
+        if (!list_unsaved) {
+            g_key_file_unref(file);
+            file = g_key_file_ref(result);
+            order_unsaved = false;
+        }
     }
+    /* Only what is in the file is known: all else counts as changed here, until it is. */
+    g_key_file_unref(known);
+    known = g_key_file_ref(file);
     config_unlock(lock);
     g_strfreev(known_order);
     known_order = here;
+    if (e)
+        toast("The list of vaults could not be saved: %s", e->message);
 }
 
 void vaults_load(void)
@@ -321,6 +327,12 @@ void vaults_load(void)
 void vaults_save(void)
 {
     list_sync(true);
+}
+
+void vaults_save_now(void)
+{
+    if (list_unsaved)
+        list_sync(true);
 }
 
 static void list_changed(void)
@@ -445,7 +457,7 @@ TfVault *vaults_add(const char *path, VaultType type, bool packed, const char *n
     return tv;
 }
 
-VaultType vault_type_at(const char *path)
+static VaultType type_at(const char *path)
 {
     return g_file_test(path, G_FILE_TEST_IS_REGULAR) ? pack_detect(path)
                                                      : vault_detect(path);
@@ -460,7 +472,7 @@ void vaults_add_path(const char *path)
         return;
     }
     bool file = g_file_test(path, G_FILE_TEST_IS_REGULAR);
-    VaultType type = vault_type_at(path);
+    VaultType type = type_at(path);
     if (type == VAULT_UNKNOWN) {
         g_autofree char *shown = home_relative(path);
         g_autofree char *body = g_strdup_printf(
@@ -474,13 +486,13 @@ void vaults_add_path(const char *path)
     if (file && g_str_has_suffix(base, PACK_SUFFIX))
         base[strlen(base) - strlen(PACK_SUFFIX)] = 0;
     g_autofree char *name = display_name(base);
-    TfVault *tv = vaults_add(path, type, file, name);
-    if (file) {
+    g_autoptr(TfVault) tv = g_object_ref(vaults_add(path, type, file, name));
+    if (file)
         tv->repair = pack_repair_percent(path);
-        vaults_save();
-    } else {
+    else
         repair_info(path, NULL, &tv->repair, NULL);
-    }
+    if (tv->repair)
+        vaults_save();
     front_select(tv);
     if (access(path, W_OK))
         toast("You may only read this %s, so the vault opens read-only",
@@ -492,7 +504,7 @@ bool vaults_add_files(GSList *files)
     bool any = false;
     for (GSList *l = files; l; l = l->next) {
         g_autofree char *path = g_file_get_path(l->data);
-        if (path && vault_type_at(path) != VAULT_UNKNOWN) {
+        if (path && type_at(path) != VAULT_UNKNOWN) {
             vaults_add_path(path);
             any = true;
         }
@@ -542,8 +554,11 @@ void vaults_remove(TfVault *tv)
     guint pos;
     if (tv->has_saved_key)
         g_thread_unref(g_thread_new("keyring", delete_key, g_strdup(tv->id)));
-    if (tv->packed)
-        packed_discard(tv->id);     /* it has no changes, see actions.c */
+    /* It has no changes, see actions.c. But another TuxFS may work with it. */
+    if (tv->packed && vault_claim(tv, NULL)) {
+        packed_discard(tv->id);
+        vault_release(tv);
+    }
     if (g_list_store_find(store, tv, &pos))
         g_list_store_remove(store, pos);
     vaults_save();
@@ -633,13 +648,18 @@ static void job_free(Job *j)
 }
 
 /* step: shown with progress, or NULL */
-static void job_run(Job *j, const char *step, AsyncFunc work, AsyncFunc done)
+static void job_begin(Job *j, const char *step)
 {
     j->tv->busy = true;
     j->tv->step = step;
     j->tv->step_done = j->tv->step_total = 0;
     j->bytes_done = j->bytes_total = 0;
     tf_vault_changed(j->tv);
+}
+
+static void job_run(Job *j, const char *step, AsyncFunc work, AsyncFunc done)
+{
+    job_begin(j, step);
     run_async(work, done, j);
 }
 
@@ -716,6 +736,7 @@ static void unlock_done(gpointer data)
     if (j->vault) {
         tv->vault = j->vault;
         tv->since = g_get_monotonic_time();
+        tv->wanted = 0;
         if (tv->repair != j->repair) {
             tv->repair = j->repair;
             vaults_save();
@@ -887,6 +908,7 @@ static void lock_done(gpointer data)
 {
     Job *j = data;
     g_autoptr(TfVault) tv = g_object_ref(j->tv);
+    tv->closing = false;
     if (j->locked) {
         front_vault_locked(tv->vault);
         tf_files_forget(tv->vault);
@@ -931,6 +953,18 @@ void vaults_recover(void)
     }
 }
 
+/* A file may just be on its way to another program, or back. That takes a moment only. */
+static gboolean lock_when_free(gpointer data)
+{
+    Job *j = data;
+    if (j->tv->opening)
+        return G_SOURCE_CONTINUE;
+    j->opened = opened_take(j->tv);
+    job_takes_mount(j);
+    run_async(lock_run, lock_done, j);
+    return G_SOURCE_REMOVE;
+}
+
 void tf_vault_lock(TfVault *tv, LockFlags flags, VaultFunc func, gpointer data)
 {
     if (!tv->vault || tv->busy)
@@ -939,9 +973,10 @@ void tf_vault_lock(TfVault *tv, LockFlags flags, VaultFunc func, gpointer data)
     Job *j = job_new(tv, func, data);
     j->how = flags;
     j->vault = tv->vault;
-    j->opened = opened_take(tv);
-    job_takes_mount(j);
-    job_run(j, NULL, lock_run, lock_done);
+    tv->closing = true;
+    job_begin(j, NULL);
+    if (lock_when_free(j) == G_SOURCE_CONTINUE)
+        g_timeout_add(20, lock_when_free, j);
 }
 
 static gboolean mount_lost_idle(gpointer data)
@@ -1051,8 +1086,11 @@ void vaults_lock_all_now(void)
         g_autoptr(TfVault) tv = g_list_model_get_item(vaults(), i);
         /* A job in progress owns the vault; let it finish. */
         vault_stop_waiting(tv);
+        tv->closing = true;
         while (tv->busy)
             g_main_context_iteration(NULL, TRUE);
+        tv->closing = true;         /* a job may have ended that */
+        opened_finish(tv);
         if (tv->mount) {
             g_autofree char *folder = g_strdup(mount_folder(tv->mount));
             gint64 since = mount_since(tv->mount);
@@ -1084,4 +1122,5 @@ void vaults_lock_all_now(void)
         if (e)
             g_printerr("tuxfs: %s: %s\n", tv->name, e->message);
     }
+    traces_finish();
 }

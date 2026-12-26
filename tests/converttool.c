@@ -15,6 +15,7 @@ int main(int argc, char **argv)
     const bool back = argc > 2 && !strcmp(argv[2], "jpeg");
     TfVault *tv = g_object_new(TF_TYPE_VAULT, NULL);
     GPtrArray *entries;
+    app_prepare("org.tuxfs.Convert");
     settings_load();
     tv->id = g_strdup("test");
     tv->name = g_strdup("Test");

@@ -35,6 +35,9 @@ The first one makes `build/tuxfs`, the second one `build/tuxfs-qt`. Both run rig
 | `tests` | a command line tool for all of `src/core`, and scripts that use it |
 | `packaging` | .deb, Arch package, AppImage and portable folder |
 
+Several TuxFS can run at the same time, so nothing in `src/app` may rely on being alone: settings and the list of vaults
+are merged when they are written, and `claim.c` makes sure that only one of them has a vault open.
+
 `src/app/front.h` lists the few functions that a front end has to provide. Whatever is not about drawing belongs into
 `src/app`, so that both versions get it. [docs/formats.md](docs/formats.md) describes the formats of our own.
 
@@ -58,9 +61,9 @@ make -j4 check
 
 | | Needs | |
 |---|---|---|
-| `make check` | | test vectors for every cipher, tampered and randomly changed vaults, killing the program while it writes, many threads at once, failing disks, repairing, vault files, copying, and, if Python has Pillow and `libjxl` is there, converting pictures |
+| `make check` | | test vectors for every cipher, tampered and randomly changed vaults, killing the program while it writes, many threads at once, failing disks, repairing, vault files, copying, two TuxFS at the same time, and, if Python has Pillow and `libjxl` is there, converting pictures |
 | `make check-interop` | `gocryptfs`, `cryfs` | vaults made here and read by the official programs, and the other way round |
-| `make check-mount` | `fuse3`, `git`, `sqlite3`, `fio`, `stress-ng` | a mounted vault under load, permissions as in a plain folder |
+| `make check-mount` | `fuse3`, `git`, `sqlite3`, `fio`, `stress-ng` | a mounted vault under load, permissions as in a plain folder, single files for other programs |
 | `sudo make check-power` | root | cuts the power on disk images and fills disks |
 | `make asan`, `make tsan` | | builds that find memory errors and data races |
 

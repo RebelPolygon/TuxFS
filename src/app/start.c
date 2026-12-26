@@ -173,6 +173,7 @@ static void at_end(GApplication *app, gpointer data)
 {
     guard_end();
     settings_save_now();
+    vaults_save_now();
 }
 
 static gboolean terminated(gpointer unused)

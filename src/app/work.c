@@ -140,13 +140,15 @@ static void create_done(gpointer data)
     Creation *c = data;
     TfVault *tv = NULL;
     if (!c->error) {
-        tv = vaults_add(c->file ? c->file : c->dir, c->o.type, c->file != NULL, c->name);
+        tv = g_object_ref(vaults_add(c->file ? c->file : c->dir, c->o.type, c->file != NULL,
+                                     c->name));
         tv->repair = c->repair;
         vaults_save();
         front_select(tv);
         tf_vault_unlock_with_key(tv, &c->key, c->save_key, created_and_open, NULL);
     }
     c->func(tv, c->error ? NULL : c->recovery, c->error, c->data);
+    g_clear_object(&tv);
     g_clear_error(&c->error);
     g_free(c->cipher);
     g_free(c->dir);

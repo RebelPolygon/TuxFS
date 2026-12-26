@@ -4,9 +4,9 @@
 
 **New**
 
-- The GTK and the Qt version can be open at the same time. A vault that is added, renamed or removed in one of them shows
-  up in the other at once, and so does a changed setting. Each vault is open in only one of them: the other one asks
-  whether to lock it there and open it here.
+- The GTK and the Qt version can be open at the same time. What is changed in one of them applies in the other at once,
+  as far as it is about the list of vaults, locking, or what may leave the app. Each vault is open in only one of them:
+  the other one asks whether to lock it there and open it here.
 - *Open with other program…* no longer mounts the whole vault. The other program sees only this one file and, with a
   film, its subtitles. It starts at once, can jump to any place, and no decrypted copy is made. Shortly after the program
   is closed, the file is gone from there. This works without mounting vaults being allowed: it has a switch of its own.
@@ -23,7 +23,7 @@
 - TuxFS Qt has more space, clear edges between its parts and an *Add* button. Where the desktop's style is not available
   to it, as in the AppImage, it has a look of its own in the colours of the desktop.
 - TuxFS Qt opens a file in the tab of its folder. Going back, `Escape` and a click on the location lead to the folder in
-  the same tab. `Ctrl`+click, the middle button and *Open in new tab* give a file a tab of its own.
+  the same tab. The middle button, `Ctrl+Return` and *Open in new tab* give a file a tab of its own.
 - TuxFS Qt uses the file dialog of the desktop, also as an AppImage.
 
 **Fixed**
@@ -33,6 +33,8 @@
 - AppImage and portable version: on KDE Plasma with Wayland, the windows have the icon of TuxFS.
 - TuxFS Qt: in dark colours, example texts could hardly be read, and check boxes and fields had no visible edges.
 - TuxFS Qt: on Plasma 6, a double click on a folder could also open the file that then was below the pointer.
+- When quitting, the repair data of the vault that was locked last was not brought up to date.
+- If settings or the list of vaults cannot be saved, because the disk is full for example, TuxFS says so and tries again.
 
 ## 1.1.2
 
